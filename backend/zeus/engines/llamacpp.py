@@ -144,7 +144,7 @@ class LlamaCppEngine(Engine):
                 "chat_template_kwargs": {"enable_thinking": bool(p.get("thinking", False))}}
         if tools:
             body["tools"] = tools
-        calls, split, stats = {}, ThinkSplitter(), {}
+        calls, split, stats, finish = {}, ThinkSplitter(), {}, None
         async with httpx.AsyncClient(timeout=httpx.Timeout(None, connect=10)) as c:
             async with c.stream("POST", self.url + "/v1/chat/completions", json=body) as r:
                 if r.status_code != 200:
@@ -159,6 +159,7 @@ class LlamaCppEngine(Engine):
                     if "timings" in ev:
                         stats = ev["timings"]
                     for ch in ev.get("choices", []):
+                        finish = ch.get("finish_reason") or finish
                         d = ch.get("delta", {})
                         if d.get("reasoning_content"):
                             yield {"type": "reasoning", "text": d["reasoning_content"]}
@@ -174,5 +175,6 @@ class LlamaCppEngine(Engine):
         if calls:
             yield {"type": "tool_calls", "calls": [calls[k] for k in sorted(calls)]}
         self.last_stats = {"tokens": stats.get("predicted_n"), "tok_per_s": stats.get("predicted_per_second"),
-                           "prompt_tokens": stats.get("prompt_n"), "prompt_tok_per_s": stats.get("prompt_per_second")}
+                           "prompt_tokens": stats.get("prompt_n"), "prompt_tok_per_s": stats.get("prompt_per_second"),
+                           "truncated": finish == "length"}  # hit max_tokens: any file or tool call in it is incomplete
         yield {"type": "done", "stats": self.last_stats}

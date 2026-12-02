@@ -19,6 +19,7 @@ DEFAULTS = {
         "deepseek-coder-v2-lite": {"label": "DeepSeek-Coder-V2-Lite",
                                    "hf_repo": "bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF",
                                    "model_file": "DeepSeek-Coder-V2-Lite-Instruct-Q4_K_M.gguf", "ctx_size": 8192,
+                                   "max_tokens": 3072,  # fast model + 8k context: room for ~200-line files
                                    "tools": "prompt",  # its chat template has no native tool-call format
                                    "note": "Fast coding model (16B MoE, 2.4B active). Repo tools via text protocol."},
     },
@@ -76,6 +77,13 @@ def save(cfg: dict) -> None:
     tmp = CONFIG_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, indent=2))
     tmp.replace(CONFIG_PATH)
+
+
+def gen_params(cfg: dict, mid: str | None = None) -> dict:
+    """Sampling settings; the model's own max_tokens (answer length) overrides the global one."""
+    g = dict(cfg["generation"])
+    g["max_tokens"] = profile(cfg, mid).get("max_tokens", g["max_tokens"])
+    return g
 
 
 def profile(cfg: dict, mid: str | None = None) -> dict:

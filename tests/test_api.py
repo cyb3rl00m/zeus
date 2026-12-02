@@ -275,3 +275,20 @@ def test_config_migration_drops_airllm():
     cfg = C._merge(C.DEFAULTS, C._migrate(v12))  # 1.2: tools off was a user choice, keep it
     assert "engine" not in cfg and C.profile(cfg, "deepseek-coder-v2-lite")["tool_mode"] is None
     assert "repo_id" not in cfg["models"]["deepseek-coder-v2-lite"]
+
+
+def test_truncated_answer_stops_with_notice(client, env):
+    cid = ws_conv(client, env)
+    ev = sse(client, cid, "write a big file CUT")
+    notes = [e["text"] for e in ev if e["type"] == "notice"]
+    assert len(notes) == 1 and "length limit" in notes[0] and "not proposed" in notes[0]
+    assert not any(e["type"] in ("tool_start", "tool_end") for e in ev)  # no retry loop on a cut-off call
+
+
+def test_answer_length_is_per_model():
+    from zeus import config as C
+    cfg = json.loads(json.dumps(C.DEFAULTS))
+    assert C.gen_params(cfg, "qwen3.8-27b")["max_tokens"] == 1024
+    assert C.gen_params(cfg, "deepseek-coder-v2-lite")["max_tokens"] == 3072
+    cfg["models"]["qwen3.8-27b"]["max_tokens"] = 2048
+    assert C.gen_params(cfg, "qwen3.8-27b")["max_tokens"] == 2048

@@ -74,7 +74,7 @@ def resolve_approval(aid: int, ok: bool) -> bool:
 def build_messages(cfg, ws: Workspace | None, history, atts, user_text, prompt_tools=False):
     from . import config as C
     p = C.profile(cfg)
-    budget = ((p.get("ctx_size") or p.get("max_seq_len", 2048)) - cfg["generation"]["max_tokens"]) * 3  # ~3 chars/token, conservative
+    budget = ((p.get("ctx_size") or 2048) - C.gen_params(cfg)["max_tokens"]) * 3  # ~3 chars/token, conservative
     ws_txt = (f"Active workspace: {ws.root}\nProject files (excluded dirs skipped):\n{ws.tree_text(120)}"
               if ws else "No workspace selected: file tools are unavailable.")
     system = SYSTEM.format(ws=ws_txt) + (prompt_tools_text() if prompt_tools else "")
@@ -99,7 +99,8 @@ async def run(engine, db, cfg, conv_id, ws: Workspace | None, user_text):
     db.add_msg(conv_id, "user", user_text)
     mode = engine.tool_mode if ws is not None else None
     messages = build_messages(cfg, ws, history, atts, user_text, mode == "prompt")
-    gen = dict(cfg["generation"])
+    from . import config as C
+    gen = C.gen_params(cfg)
     answer, reasoning, activity, stats = "", "", [], None
     try:
         for step in range(cfg["agent"]["max_steps"]):
@@ -121,6 +122,13 @@ async def run(engine, db, cfg, conv_id, ws: Workspace | None, user_text):
                 elif ev["type"] == "done":
                     stats = ev["stats"]
                     yield {"type": "stats", "stats": stats}
+            if stats and stats.get("truncated"):
+                # Retrying would cut off again at the same length, and each try costs minutes. Stop and say why.
+                yield {"type": "notice", "text": (
+                    f"The answer hit the length limit ({gen['max_tokens']} tokens) and was cut off"
+                    + (", so the file or edit it was writing was not proposed." if calls or "<tool_call>" in raw else ".")
+                    + " Ask for a smaller file or step, or raise Max answer length in Settings.")}
+                return
             if mode == "prompt":
                 calls = parse_tool_calls(raw, step)
             if not calls:

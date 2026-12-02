@@ -167,7 +167,8 @@ All settings live in `~/.config/zeus/config.json`. Most can be changed in **Syst
 | `model_dir` | `~/.local/share/zeus/models` | where GGUF files are stored |
 | `llamacpp.ctx_size` | 4096 | default context window in tokens. Raise it only after checking memory in the System tab |
 | `llamacpp.extra_args` | `[]` | extra llama-server flags, e.g. `["--spec-type","draft-mtp"]` |
-| `generation.*` | 1024 tokens, temp 0.6 | answer length and sampling |
+| `generation.*` | 1024 tokens, temp 0.6 | default answer length and sampling |
+| `models.<id>.max_tokens` | Qwen: global (1024), DeepSeek: 3072 | answer length for that model. One reply must hold a whole file, so this sets the largest file ZEUS can write (about 70 lines per 1000 tokens). If a reply hits it, ZEUS stops and says so instead of retrying |
 | `exclude_dirs` | .git, node_modules, build, dist, venvs, caches… | skipped when indexing and searching |
 | `port` | 7860 | UI/backend port (llama-server uses 7861) |
 

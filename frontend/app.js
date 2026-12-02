@@ -375,13 +375,13 @@ function buildSettings() {
     <label>Context (tokens)<input class="input" name="ctx_size" type="number" min="512" step="512"></label>
     <label>GPU layers<input class="input" name="gpu_layers" type="number" min="0" max="99"></label>
     <label class="full">Model file<input class="input" name="model_file"></label>
+    <label>Max answer length (tokens)<input class="input" name="max_tokens" type="number" min="64" step="256"></label>
     <label class="full">Repo tools<select name="tools">
       <option value="native">Native tool calls (best for Qwen)</option>
       <option value="prompt">Text protocol (for models without tool support)</option>
       <option value="off">Off: chat only</option></select></label>
     </div><h4>General</h4><div class="form">
     <label>CPU threads<input class="input" name="threads" type="number" min="1" max="32"></label>
-    <label>Max answer length<input class="input" name="max_tokens" type="number" min="16"></label>
     <label>Temperature<input class="input" name="temperature" type="number" min="0" max="2" step="0.05"></label>
     <label class="full">Model folder<input class="input" name="model_dir"></label>
     <label class="full">Skipped folders (comma-separated)<input class="input" name="exclude_dirs"></label>
@@ -390,14 +390,14 @@ function buildSettings() {
   const q = (n) => f.querySelector(`[name="${n}"]`);
   q("ctx_size").value = mp.ctx_size; q("gpu_layers").value = mp.gpu_layers; q("model_file").value = mp.model_file;
   q("tools").value = tools;
-  q("threads").value = c.llamacpp.threads; q("max_tokens").value = c.generation.max_tokens; q("temperature").value = c.generation.temperature;
+  q("threads").value = c.llamacpp.threads; q("max_tokens").value = mp.max_tokens ?? c.generation.max_tokens; q("temperature").value = c.generation.temperature;
   q("model_dir").value = c.model_dir; q("exclude_dirs").value = c.exclude_dirs.join(", "); q("thinking").checked = c.generation.thinking;
   f.querySelector("#saveSettings").onclick = async () => {
     const body = { model_dir: q("model_dir").value.trim(), llamacpp: { threads: +q("threads").value },
-      generation: { max_tokens: +q("max_tokens").value, temperature: +q("temperature").value, thinking: q("thinking").checked },
+      generation: { temperature: +q("temperature").value, thinking: q("thinking").checked },
       exclude_dirs: q("exclude_dirs").value.split(",").map((s) => s.trim()).filter(Boolean) };
     body.models = { [id]: { tools: { native: true, prompt: "prompt", off: false }[q("tools").value],
-      ctx_size: +q("ctx_size").value, gpu_layers: +q("gpu_layers").value, model_file: q("model_file").value.trim() } };
+      max_tokens: +q("max_tokens").value, ctx_size: +q("ctx_size").value, gpu_layers: +q("gpu_layers").value, model_file: q("model_file").value.trim() } };
     try { const r = await api("/api/settings", { method: "PUT", json: body }); f.querySelector("#saveNote").textContent = r.restart_needed ? "Saved. Click Restart engine to use the new model settings." : "Saved."; }
     catch (e) { showError(e.message); }
   };

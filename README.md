@@ -81,7 +81,9 @@ Start ZEUS from the application menu, or:
 
 ![Repository overview with code search and git status](docs/screenshots/repo.png)
 
-Tune the context size, GPU layers, answer length and repo-tool mode per model in **Settings**. Loading the
+Tune the context size, GPU layers, answer length and repo-tool mode per model in **Settings**. Answer length sets
+the biggest file ZEUS can write in one go (about 70 lines per 1000 tokens): Qwen 1024 by default, DeepSeek 3072.
+If a reply is cut off, ZEUS tells you instead of retrying. Loading the
 first model takes 10–60 seconds.
 
 ## Good to know

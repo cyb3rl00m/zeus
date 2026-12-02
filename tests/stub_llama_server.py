@@ -28,8 +28,8 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'{"status":"ok"}' if ok else b'{"status":"loading"}')
 
-    def chunk(self, delta, timings=None):
-        ev = {"choices": [{"index": 0, "delta": delta}]}
+    def chunk(self, delta, timings=None, finish=None):
+        ev = {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
         if timings:
             ev["timings"] = timings
         self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
@@ -43,7 +43,10 @@ class H(BaseHTTPRequestHandler):
         last = body["messages"][-1]
         m = re.search(r"TOOL:(\w+) (\{.*\})", last["content"] or "") if last["role"] == "user" else None
         prompt_mode = "<tool_call>" in body["messages"][0]["content"]
-        if m and prompt_mode:  # text tool protocol: the call arrives as content, split mid-tag
+        if last["role"] == "user" and "CUT" in (last["content"] or ""):  # reply hits max_tokens mid tool call
+            self.chunk({"tool_calls": [{"index": 0, "id": "c1", "function": {
+                "name": "propose_file", "arguments": '{"path": "big.py", "content": "def f():\\n    pa'}}]}, finish="length")
+        elif m and prompt_mode:  # text tool protocol: the call arrives as content, split mid-tag
             text = f'Reading it.<tool_call>{{"name": "{m.group(1)}", "arguments": {m.group(2)}}}</tool_call>'
             for i in range(0, len(text), 5):
                 self.chunk({"content": text[i:i + 5]})
