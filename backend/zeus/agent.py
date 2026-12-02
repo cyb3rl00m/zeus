@@ -59,6 +59,10 @@ def parse_tool_calls(text: str, step: int = 0) -> list[dict]:
     return calls
 
 
+REASON_PROMPT = """
+Before you answer or call a tool, think inside <think></think>: restate the goal in one line, name the files
+involved, note edge cases, and plan the steps. Keep it under 150 words. Then answer or call tools after the tags."""
+
 _ids = itertools.count(1)
 APPROVALS: dict[int, dict] = {}  # id -> {"future", "command", "conv_id"}
 
@@ -78,6 +82,8 @@ def build_messages(cfg, ws: Workspace | None, history, atts, user_text, prompt_t
     ws_txt = (f"Active workspace: {ws.root}\nProject files (excluded dirs skipped):\n{ws.tree_text(120)}"
               if ws else "No workspace selected: file tools are unavailable.")
     system = SYSTEM.format(ws=ws_txt) + (prompt_tools_text() if prompt_tools else "")
+    if p.get("reasoning") == "prompt" and C.gen_params(cfg)["thinking"]:  # models without a native thinking mode
+        system += REASON_PROMPT
     att_txt = files.as_context(atts, user_text, max(2000, budget // 3)) if atts else ""
     user = (att_txt + "\n\n" if att_txt else "") + user_text
     used = len(system) + len(user)

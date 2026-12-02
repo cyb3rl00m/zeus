@@ -292,3 +292,22 @@ def test_answer_length_is_per_model():
     assert C.gen_params(cfg, "deepseek-coder-v2-lite")["max_tokens"] == 3072
     cfg["models"]["qwen3.8-27b"]["max_tokens"] = 2048
     assert C.gen_params(cfg, "qwen3.8-27b")["max_tokens"] == 2048
+
+
+def test_deepseek_tuning():
+    from zeus import config as C, agent
+    from zeus.engines.llamacpp import LlamaCppEngine
+    cfg = json.loads(json.dumps(C.DEFAULTS))
+    g = C.gen_params(cfg, "deepseek-coder-v2-lite")
+    assert g["temperature"] == 0.2 and g["thinking"] is True and g["repeat_penalty"] == 1.05
+    assert C.gen_params(cfg, "qwen3.8-27b")["thinking"] is False  # Qwen keeps the global (slow native thinking)
+    cfg["active_model"] = "deepseek-coder-v2-lite"
+    cfg["models"]["deepseek-coder-v2-lite"]["cpu_moe"] = 19
+    a = LlamaCppEngine(cfg).args()
+    assert a[a.index("--n-cpu-moe") + 1] == "19" and a[a.index("-ngl") + 1] == "99"
+    sys_prompt = agent.build_messages(cfg, None, [], [], "hi")[0]["content"]
+    assert "<think></think>" in sys_prompt
+    cfg["models"]["deepseek-coder-v2-lite"]["thinking"] = False
+    assert "<think>" not in agent.build_messages(cfg, None, [], [], "hi")[0]["content"]
+    cfg["active_model"] = "qwen3.8-27b"
+    assert "--n-cpu-moe" not in LlamaCppEngine(cfg).args()

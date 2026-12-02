@@ -41,7 +41,7 @@ async def main(a):
         out.append(f"- **Inference: FAILED to load** — {eng.error}")
         return out, False
     out.append(f"- Model `{C.profile(cfg)['label']}`, engine `{eng.name}` ready in {load_s:.0f} s")
-    gen = dict(cfg["generation"], thinking=False)
+    gen = dict(C.gen_params(cfg), thinking=False)
 
     async def ask(prompt, max_tokens, tool_list=None, system=None):
         text, calls, stats = "", [], {}

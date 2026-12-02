@@ -156,12 +156,19 @@ ngl() { local size=$1 layers=$2 kv=$3 free
   free=$(( VRAM_T - VRAM_U - 1000*1048576 )); (( free < 0 )) && free=0
   local n=$(( free * layers / (size + kv) )); (( n >= layers )) && n=99; echo $n; }
 NGL=$(ngl "$MSIZE" 64 $(( 400*1048576 )))
-NGL_DS=$(ngl "$DS_SIZE" 27 "$DS_KV")
+# DeepSeek is MoE: attention, shared experts and KV cache all go on the GPU (-ngl 99); routed experts (~92% of
+# the file, 26 MoE layers) stay in RAM for the first CPU_MOE layers and fill the remaining VRAM for the rest.
+cpu_moe() { local free per fixed=$(( 1400*1048576 + DS_KV ))  # non-expert weights + compute buffers + KV
+  (( GPU_OK )) || { echo 27; return; }
+  free=$(( VRAM_T - VRAM_U - 1000*1048576 - fixed )); (( free < 0 )) && free=0
+  per=$(( DS_SIZE * 92 / 100 / 26 ))
+  local on_gpu=$(( free / per )); (( on_gpu > 26 )) && on_gpu=26; echo $(( 27 - on_gpu )); }
+CPU_MOE=$(cpu_moe)
 THREADS=$CORES
 mkdir -p "$(dirname "$CONF")"
-"$VENV/bin/python" - "$CONF" "$MODEL_DIR" "$MODEL_FILE" "$NGL" "$NGL_DS" "$THREADS" "$BIN" <<'PY'
+"$VENV/bin/python" - "$CONF" "$MODEL_DIR" "$MODEL_FILE" "$NGL" "$CPU_MOE" "$THREADS" "$BIN" "$GPU_OK" <<'PY'
 import json, sys, os
-conf, mdir, mfile, ngl, ngl_ds, thr, binp = sys.argv[1:]
+conf, mdir, mfile, ngl, cpu_moe, thr, binp, gpu_ok = sys.argv[1:]
 c = json.load(open(conf)) if os.path.exists(conf) else {}
 c["model_dir"] = mdir
 lc = c.setdefault("llamacpp", {})
@@ -174,16 +181,16 @@ q["model_file"] = mfile
 if not q.get("gpu_layers"):  # keep a user-tuned value; replace a missing or 0 value
     q["gpu_layers"] = lc.pop("gpu_layers", None) or int(ngl)
 d = models.setdefault("deepseek-coder-v2-lite", {})
-if not d.get("gpu_layers"):
-    d["gpu_layers"] = int(ngl_ds)
+if "cpu_moe" not in d:  # first run, or a config from before MoE offload: replace the old whole-layer split
+    d["gpu_layers"], d["cpu_moe"] = (99, int(cpu_moe)) if gpu_ok == "1" else (0, 0)
 json.dump(c, open(conf + ".tmp", "w"), indent=2); os.replace(conf + ".tmp", conf)
 PY
 ok "Config: $CONF"
-ok "Qwen3.8-27B: $NGL of 64 layers on GPU (ctx 4096). DeepSeek-Coder-V2-Lite: $NGL_DS of 27 layers on GPU (ctx 8192). Threads $THREADS"
+ok "Qwen3.8-27B: $NGL of 64 layers on GPU (ctx 4096). DeepSeek-Coder-V2-Lite: all layers on GPU, routed experts of $CPU_MOE of 27 layers in RAM (ctx 8192). Threads $THREADS"
 # RAM check for the CPU-side part of the model (mmap'd weights + KV + desktop)
 cpu_part=$(( MSIZE - MSIZE * (NGL>64?64:NGL) / 64 ))
 if (( cpu_part + 3*1024**3 > RAM_T )); then warn "The CPU part of the model (~$((cpu_part/1073741824)) GiB) leaves little RAM. Consider --quant Q3_K_M."; fi
-rpt "- GPU layers: Qwen $NGL/64 (~$((cpu_part/1073741824)) GiB of weights from RAM); DeepSeek-Coder-V2-Lite $NGL_DS/27"
+rpt "- GPU layers: Qwen $NGL/64 (~$((cpu_part/1073741824)) GiB of weights from RAM); DeepSeek-Coder-V2-Lite all layers, experts of $CPU_MOE/27 in RAM"
 
 # ---------------------------------------------------------------- 8. Model download
 step "8/11 Models"

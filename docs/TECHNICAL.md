@@ -56,6 +56,14 @@ returns the error so the model can retry. The protocol is tested here against th
 real DeepSeek model: the installer's bench line "Tool calling (prompt)" checks that on your PC. Change the mode per
 model in **Settings → Repo tools** (native, text protocol, off).
 
+**DeepSeek tuning.** DeepSeek-Coder-V2-Lite is a mixture-of-experts model: the routed experts are ~92% of the file,
+but each token uses only 6 of 64 per layer. ZEUS therefore puts every layer's attention, shared experts and KV cache
+on the GPU (`gpu_layers: 99`) and keeps the routed experts of the first `cpu_moe` layers in RAM (llama-server
+`--n-cpu-moe`). The installer sizes `cpu_moe` to your free VRAM (19 of 27 on an 8 GB card). Lower it if VRAM is
+free, raise it if loading fails with an out-of-memory error. Sampling is tuned for code (temperature 0.2,
+repeat penalty 1.05). The model has no native thinking mode, so **Plan before answering** (on by default) asks it to
+reason in a `<think>` block, shown under "Reasoning", before it answers or calls tools.
+
 DeepSeek's context is 8192 tokens. Older DeepSeek GGUFs use a large KV cache (about 2.3 GB at 8192 tokens), so
 fewer of its layers fit on the GPU.
 
@@ -168,6 +176,8 @@ All settings live in `~/.config/zeus/config.json`. Most can be changed in **Syst
 | `llamacpp.ctx_size` | 4096 | default context window in tokens. Raise it only after checking memory in the System tab |
 | `llamacpp.extra_args` | `[]` | extra llama-server flags, e.g. `["--spec-type","draft-mtp"]` |
 | `generation.*` | 1024 tokens, temp 0.6 | default answer length and sampling |
+| `models.<id>.cpu_moe` | DeepSeek: set by the installer | MoE expert layers kept in RAM (`--n-cpu-moe`) |
+| `models.<id>.temperature`, `thinking`, `repeat_penalty` | DeepSeek: 0.2, on (prompted), 1.05 | per-model sampling; missing keys use `generation.*` |
 | `models.<id>.max_tokens` | Qwen: global (1024), DeepSeek: 3072 | answer length for that model. One reply must hold a whole file, so this sets the largest file ZEUS can write (about 70 lines per 1000 tokens). If a reply hits it, ZEUS stops and says so instead of retrying |
 | `exclude_dirs` | .git, node_modules, build, dist, venvs, caches… | skipped when indexing and searching |
 | `port` | 7860 | UI/backend port (llama-server uses 7861) |

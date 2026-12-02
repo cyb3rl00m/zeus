@@ -20,6 +20,11 @@ DEFAULTS = {
                                    "hf_repo": "bartowski/DeepSeek-Coder-V2-Lite-Instruct-GGUF",
                                    "model_file": "DeepSeek-Coder-V2-Lite-Instruct-Q4_K_M.gguf", "ctx_size": 8192,
                                    "max_tokens": 3072,  # fast model + 8k context: room for ~200-line files
+                                   # MoE: all layers on GPU except the routed experts of the first cpu_moe layers,
+                                   # which stay in RAM (llama-server --n-cpu-moe). The installer sizes cpu_moe to VRAM.
+                                   "gpu_layers": 99, "cpu_moe": 27,
+                                   # code wants low randomness; no native thinking mode, so reasoning is prompted
+                                   "temperature": 0.2, "repeat_penalty": 1.05, "thinking": True, "reasoning": "prompt",
                                    "tools": "prompt",  # its chat template has no native tool-call format
                                    "note": "Fast coding model (16B MoE, 2.4B active). Repo tools via text protocol."},
     },
@@ -80,9 +85,10 @@ def save(cfg: dict) -> None:
 
 
 def gen_params(cfg: dict, mid: str | None = None) -> dict:
-    """Sampling settings; the model's own max_tokens (answer length) overrides the global one."""
+    """Sampling settings; the model's own values (answer length, temperature, thinking...) override the global ones."""
     g = dict(cfg["generation"])
-    g["max_tokens"] = profile(cfg, mid).get("max_tokens", g["max_tokens"])
+    p = profile(cfg, mid)
+    g.update({k: p[k] for k in ("max_tokens", "temperature", "top_p", "repeat_penalty", "thinking") if k in p})
     return g
 
 

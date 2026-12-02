@@ -75,7 +75,8 @@ class LlamaCppEngine(Engine):
         lc = self.p
         return [lc["server_bin"], "-m", str(C.model_path(self.cfg)), "--host", "127.0.0.1",
                 "--port", str(lc["port"]), "-c", str(lc["ctx_size"]), "-ngl", str(lc["gpu_layers"]),
-                "-t", str(lc["threads"]), "--jinja", *lc.get("extra_args", [])]
+                "-t", str(lc["threads"]), "--jinja",
+                *(["--n-cpu-moe", str(lc["cpu_moe"])] if lc.get("cpu_moe") else []), *lc.get("extra_args", [])]
 
     async def start(self):
         if self.state in ("loading", "ready"):
@@ -138,10 +139,12 @@ class LlamaCppEngine(Engine):
         if self.state != "ready":
             raise EngineError(f"Model is not ready (state: {self.state}).")
         p = params or {}
-        body = {"messages": messages, "stream": True,
+        body = {"messages": messages, "stream": True, "cache_prompt": True,  # reuse the KV of the shared prefix
                 "max_tokens": p.get("max_tokens", 1024), "temperature": p.get("temperature", 0.6),
                 "top_p": p.get("top_p", 0.95),
                 "chat_template_kwargs": {"enable_thinking": bool(p.get("thinking", False))}}
+        if p.get("repeat_penalty"):
+            body["repeat_penalty"] = p["repeat_penalty"]
         if tools:
             body["tools"] = tools
         calls, split, stats, finish = {}, ThinkSplitter(), {}, None
