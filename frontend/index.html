@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ZEUS</title>
+<link rel="icon" href="/static/zeus.svg">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 6.5h6l2 2h9v10h-17z"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M14.5 4.5v15"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="m19 11.5-7.6 7.6a4.5 4.5 0 0 1-6.4-6.4l8.3-8.3a3 3 0 0 1 4.2 4.2l-8.2 8.2a1.5 1.5 0 0 1-2.1-2.1L15 6.9"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+    <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.5 5.5a4 4 0 0 0 4.9 4.9L11 18.8a2 2 0 0 1-2.8-2.8l8.4-8.4"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+  <aside id="sidebar">
+    <div class="brand">
+      <img src="/static/zeus.svg" alt="" class="logo">
+      <span class="wordmark">ZEUS</span>
+    </div>
+    <button id="newChat" class="btn primary wide"><svg class="ic"><use href="#i-plus"/></svg>New chat</button>
+    <label class="search">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <input id="convSearch" type="search" placeholder="Search chats" aria-label="Search chats">
+    </label>
+    <nav id="convList" aria-label="Chats"></nav>
+    <div class="side-foot">
+      <button class="nav-btn" data-tab="repo"><svg class="ic"><use href="#i-folder"/></svg>Workspaces</button>
+      <button class="nav-btn" data-tab="system"><svg class="ic"><use href="#i-settings"/></svg>Settings</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <div class="conv-title" id="convTitle">New chat</div>
+      <label class="ws-pick" title="Workspace for this chat">
+        <svg class="ic"><use href="#i-folder"/></svg>
+        <select id="wsSelect" aria-label="Workspace for this chat"></select>
+      </label>
+      <div class="picker">
+        <button id="modelBtn" class="model-btn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="dot" id="statusDot"></span>
+          <span class="model-name" id="modelName">ZEUS</span>
+          <span class="model-state" id="statusText" role="status">Starting</span>
+          <svg class="ic sm"><use href="#i-chev"/></svg>
+        </button>
+        <div id="modelMenu" class="menu" role="listbox" hidden></div>
+      </div>
+      <button id="togglePanel" class="icon-btn" title="Show or hide the side panel" aria-label="Toggle side panel"><svg class="ic"><use href="#i-panel"/></svg></button>
+    </header>
+    <div id="pulse" class="pulse" hidden></div>
+
+    <div id="errorBar" class="error-bar" hidden></div>
+    <div id="attachBar" class="attach-bar" hidden></div>
+
+    <section id="messages" aria-live="polite"></section>
+
+    <form id="composer">
+      <input type="file" id="fileInput" multiple hidden>
+      <div class="capsule">
+        <button type="button" id="attachBtn" class="icon-btn" title="Attach files" aria-label="Attach files"><svg class="ic"><use href="#i-clip"/></svg></button>
+        <textarea id="input" rows="1" placeholder="Ask ZEUS about your code" aria-label="Message"></textarea>
+        <button type="button" id="stopBtn" class="round stop" title="Stop" aria-label="Stop generating" hidden><svg class="ic"><use href="#i-stop"/></svg></button>
+        <button type="submit" id="sendBtn" class="round" title="Send (Enter)" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
+      </div>
+      <div id="genInfo" class="gen-info"></div>
+    </form>
+  </main>
+
+  <aside id="panel">
+    <div class="tabs" role="tablist">
+      <button data-tab="changes" class="tab active">Changes <span id="chCount" class="badge" hidden></span></button>
+      <button data-tab="repo" class="tab">Repo</button>
+      <button data-tab="system" class="tab">System</button>
+    </div>
+    <div class="tab-body" id="tab-changes"></div>
+    <div class="tab-body" id="tab-repo" hidden>
+      <div class="row">
+        <input id="wsPath" class="input" placeholder="/home/you/Projects/my-repo" aria-label="Repository path">
+        <button id="wsAdd" class="btn">Add</button>
+      </div>
+      <div id="wsList"></div>
+      <div id="repoView"></div>
+    </div>
+    <div class="tab-body" id="tab-system" hidden></div>
+  </aside>
+</div>
+<div id="modal" class="modal" hidden><div class="modal-card"><div class="modal-head"><span id="modalTitle"></span><button class="icon-btn" id="modalClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div><pre id="modalBody"></pre></div></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
