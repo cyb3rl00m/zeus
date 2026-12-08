@@ -830,6 +830,7 @@ ZEUS_REASONING=high
 
 # 1 = load the vision projector so ZEUS can read screenshots (+~0.9 GB VRAM). 0 = text only.
 # Keep 0 on 8 GB GPUs: a full GPU makes ZEUS several times slower.
+# After changing it, run the installer again (bash install.sh) so OpenCode knows whether images work.
 ZEUS_VISION=0
 
 # Extra llama.cpp flags. llama.cpp auto-fits the model into free VRAM.
@@ -1281,7 +1282,7 @@ write_opencode_json() {
   local serena; serena="$(command -v serena || echo "$BIN_DIR/serena")"
   local json
   json=$(ZEUS_KEY="$(cat "$CONF_DIR/api-key")" ZEUS_SERENA="$serena" ZEUS_HOME="$ZEUS_HOME" OC_DIR="$OC_DIR" \
-    ZEUS_PORT="$ZEUS_PORT" ZEUS_CTX="$ZEUS_CTX" python3 - <<'ZEUS_EOF_JSON'
+    ZEUS_PORT="$ZEUS_PORT" ZEUS_CTX="$ZEUS_CTX" ZEUS_VISION="${ZEUS_VISION:-0}" python3 - <<'ZEUS_EOF_JSON'
 import json, os
 e = os.environ
 home = e["ZEUS_HOME"]
@@ -1312,7 +1313,10 @@ cfg = {
                 "qwen4": {
                     "modelID": "zeus",
                     "name": "ZEUS · Qwen4-35B-A3B (local)",
-                    "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
+                    "capabilities": {"tools": True,
+                                     # images only when the vision projector is loaded, else the server rejects them
+                                     "input": ["text", "image"] if e["ZEUS_VISION"] == "1" else ["text"],
+                                     "output": ["text"],
                                      "temperature": True},
                     "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
                     "variants": [
