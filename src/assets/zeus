@@ -49,6 +49,19 @@ case "${1:-code}" in
   on|start) start ;;
   off|stop) systemctl --user stop zeus-llm.service zeus-embed.service; echo "ZEUS is offline." ;;
   restart) systemctl --user restart zeus-embed.service zeus-llm.service; wait_up && printf '\r⚡ ZEUS restarted.                      \n' ;;
+  vision)
+    case "${2:-status}" in
+      on|off)
+        want=0; [[ "$2" == on ]] && want=1
+        if [[ "$ZEUS_VISION" == "$want" ]] && up "$URL"; then echo "Vision is already $2."; exit 0; fi
+        sed -i "s/^ZEUS_VISION=.*/ZEUS_VISION=$want/" "$CONF"
+        systemctl --user restart zeus-llm.service
+        wait_up && printf '\r⚡ Vision is now %s (zeus-pro can %s screenshots).          \n' "$2" "$([[ $want == 1 ]] && echo read || echo not read)"
+        ;;
+      status) [[ "$ZEUS_VISION" == 1 ]] && echo "Vision is on." || echo "Vision is off." ;;
+      *) echo "usage: zeus vision on|off|status" >&2; exit 2 ;;
+    esac
+    ;;
   status)
     for s in zeus-embed zeus-llm; do printf '%-11s %s\n' "$s" "$(systemctl --user is-active "$s.service" || true)"; done
     up "$URL" && echo "model:     ready on $URL" || echo "model:     not ready"
@@ -92,6 +105,7 @@ ZEUS - local AI coding agent
   zeus web            open ZEUS in the browser (upload images and files there)
   zeus on | off       load / unload the model (frees RAM and VRAM)
   zeus restart        reload after editing settings
+  zeus vision on|off  let zeus-pro read screenshots (costs ~15% speed while on)
   zeus status         show server state
   zeus bench          measure tokens per second
   zeus stats [since]  speed summary of real work, e.g. zeus stats 14:00

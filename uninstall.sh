@@ -70,7 +70,8 @@ else
            "$HOME/.config/opencode/zeus" "$HOME/.config/opencode/skills/zeus-debug" \
            "$HOME/.config/opencode/skills/zeus-tests" "$HOME/.config/opencode/skills/zeus-refactor" \
            "$HOME/.config/opencode/skills/zeus-new-project" "$HOME/.config/opencode/skills/zeus-ship" \
-           "$HOME/.config/opencode/skills/zeus-plan" "$HOME/.config/opencode/skills/zeus-web"; do
+           "$HOME/.config/opencode/skills/zeus-plan" "$HOME/.config/opencode/skills/zeus-web" \
+           "$HOME/.config/opencode/commands/vision.md"; do
     [[ -e "$p" ]] && safe_rm "$p"
   done
   warn "Check ~/.config/opencode/opencode.json yourself: it may still point to ZEUS."

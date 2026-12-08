@@ -787,7 +787,8 @@ tune_conf() {
   sed -i -e "s/^ZEUS_THREADS=.*/ZEUS_THREADS=$cores/" -e "s/^ZEUS_BATCH_THREADS=.*/ZEUS_BATCH_THREADS=$threads/" "$f"
   if (( vram >= 12 )); then
     # Plenty of VRAM: image encoder and embeddings on the GPU, default safety margin.
-    sed -i -e 's/^ZEUS_VISION_GPU=.*/ZEUS_VISION_GPU=1/' -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
+    sed -i -e 's/^ZEUS_VISION=.*/ZEUS_VISION=1/' -e 's/^ZEUS_VISION_GPU=.*/ZEUS_VISION_GPU=1/' \
+           -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
            -e 's/^ZEUS_EXTRA_ARGS=.*/ZEUS_EXTRA_ARGS=""/' "$f"
   fi
   if (( ram < 30 )); then
@@ -829,8 +830,9 @@ ZEUS_MTP=3
 ZEUS_REASONING=high
 
 # 1 = load the vision projector so zeus-pro can look at screenshots for visual tests. 0 = text only.
-# After changing it, run the installer again (bash install.sh) so OpenCode knows whether images work.
-ZEUS_VISION=1
+# Switch it any time with: zeus vision on|off   (or /vision on|off inside OpenCode).
+# On 8 GB GPUs it costs ~15% speed in every mode while on, so the default there is off.
+ZEUS_VISION=0
 # Where the image encoder runs. 0 = CPU: costs ~1 GB RAM but no VRAM, so text speed stays the same;
 # each image takes a few seconds to read. 1 = GPU: faster images, but ~0.9 GB VRAM (only for 12 GB+ GPUs).
 ZEUS_VISION_GPU=0
@@ -937,6 +939,19 @@ case "${1:-code}" in
   on|start) start ;;
   off|stop) systemctl --user stop zeus-llm.service zeus-embed.service; echo "ZEUS is offline." ;;
   restart) systemctl --user restart zeus-embed.service zeus-llm.service; wait_up && printf '\r⚡ ZEUS restarted.                      \n' ;;
+  vision)
+    case "${2:-status}" in
+      on|off)
+        want=0; [[ "$2" == on ]] && want=1
+        if [[ "$ZEUS_VISION" == "$want" ]] && up "$URL"; then echo "Vision is already $2."; exit 0; fi
+        sed -i "s/^ZEUS_VISION=.*/ZEUS_VISION=$want/" "$CONF"
+        systemctl --user restart zeus-llm.service
+        wait_up && printf '\r⚡ Vision is now %s (zeus-pro can %s screenshots).          \n' "$2" "$([[ $want == 1 ]] && echo read || echo not read)"
+        ;;
+      status) [[ "$ZEUS_VISION" == 1 ]] && echo "Vision is on." || echo "Vision is off." ;;
+      *) echo "usage: zeus vision on|off|status" >&2; exit 2 ;;
+    esac
+    ;;
   status)
     for s in zeus-embed zeus-llm; do printf '%-11s %s\n' "$s" "$(systemctl --user is-active "$s.service" || true)"; done
     up "$URL" && echo "model:     ready on $URL" || echo "model:     not ready"
@@ -980,6 +995,7 @@ ZEUS - local AI coding agent
   zeus web            open ZEUS in the browser (upload images and files there)
   zeus on | off       load / unload the model (frees RAM and VRAM)
   zeus restart        reload after editing settings
+  zeus vision on|off  let zeus-pro read screenshots (costs ~15% speed while on)
   zeus status         show server state
   zeus bench          measure tokens per second
   zeus stats [since]  speed summary of real work, e.g. zeus stats 14:00
@@ -1046,6 +1062,16 @@ Terminal=false
 Categories=Development;
 ZEUS_EOF_DESKTOP
 
+  # /vision on|off|status in the OpenCode TUI: the shell block runs before the prompt is sent.
+  put_file "$OC_DIR/commands/vision.md" 644 <<'ZEUS_EOF_CMD_VISION'
+---
+description: Turn ZEUS vision on or off (on | off | status). Switching reloads the model (1-3 minutes).
+model: zeus/qwen4#fast
+---
+!`"$HOME/.local/bin/zeus" vision $1 2>&1 | tail -2`
+
+Tell the user the vision status shown above in one short line. Do not call any tools.
+ZEUS_EOF_CMD_VISION
   put_file "$OC_DIR/zeus/ZEUS.md" 644 <<'ZEUS_EOF_RULES'
 # You are ZEUS
 
@@ -1108,7 +1134,7 @@ Your context is limited and gets summarized when full. PLAN.md in the project ro
 There are three ZEUS modes, chosen by the user with Shift+Tab: ZEUS Lightning (low thinking, fast), ZEUS (default) and ZEUS Pro (maximum thinking).
 - In Lightning or default mode: when a problem failed 2 fix attempts, or a step needs deep design (architecture, hard algorithms, physics, concurrency, security), delegate that part to the `zeus-pro` subagent. Give it a complete brief: goal, relevant files, what was tried, exact errors. Verify its result yourself afterwards.
 - Do not delegate routine work: it is slower than doing it yourself.
-- Only zeus-pro can look at images. For visual checks of a UI or game (layout, colors, blank screens), delegate to `zeus-pro` or ask the user to look. Never try to read image files yourself.
+- Only zeus-pro can look at images, and only while vision is on (`/vision on`). For visual checks of a UI or game (layout, colors, blank screens), delegate to `zeus-pro` or ask the user to look. Never try to read image files yourself.
 ZEUS_EOF_RULES
   put_file "$OC_DIR/skills/zeus-debug/SKILL.md" 644 <<'ZEUS_EOF_SKILL_ZEUS_DEBUG'
 ---
@@ -1286,7 +1312,7 @@ write_opencode_json() {
   local serena; serena="$(command -v serena || echo "$BIN_DIR/serena")"
   local json
   json=$(ZEUS_KEY="$(cat "$CONF_DIR/api-key")" ZEUS_SERENA="$serena" ZEUS_HOME="$ZEUS_HOME" OC_DIR="$OC_DIR" \
-    ZEUS_PORT="$ZEUS_PORT" ZEUS_CTX="$ZEUS_CTX" ZEUS_VISION="${ZEUS_VISION:-0}" python3 - <<'ZEUS_EOF_JSON'
+    ZEUS_PORT="$ZEUS_PORT" ZEUS_CTX="$ZEUS_CTX" python3 - <<'ZEUS_EOF_JSON'
 import json, os
 e = os.environ
 home = e["ZEUS_HOME"]
@@ -1328,12 +1354,13 @@ Use it for UIs, web apps and games, after the code checks pass:
    blank or black canvas, elements outside the screen, scaling.
 3. Describe what you see in plain words, compare it with the requirements, fix what is wrong, and screenshot again.
 4. Reading an image takes a few seconds: take only the screenshots you need.
+5. If reading the image fails with "image input is not supported", vision is off. Do not retry: tell the user
+   to run `/vision on` (or `zeus vision on`) and continue with the non-visual checks meanwhile.
 
 # Standards
 - Never claim something works without real output that shows it. Never invent output.
 - If you are not sure, say what you would need to know and how to find out.
 - Keep the user's code style. Leave the codebase cleaner than you found it, but only within the task."""
-vision = e["ZEUS_VISION"] == "1"
 variants = [{"id": "max", "body": {"reasoning_effort": "xhigh"}},
             {"id": "fast", "body": {"reasoning_effort": "low"}}]
 cfg = {
@@ -1368,15 +1395,15 @@ cfg = {
                     "variants": variants,
                 },
                 # Same server, but OpenCode may send images. Only zeus-pro uses it, so the fast modes never
-                # wait for image encoding. Present only when the vision projector is loaded.
-                **({"qwen4-vision": {
+                # wait for image encoding. Images work while vision is on (zeus vision on, or /vision on).
+                "qwen4-vision": {
                     "modelID": "zeus",
                     "name": "ZEUS Vision · Qwen4-35B-A3B (local)",
                     "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
                                      "temperature": True},
                     "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
                     "variants": variants,
-                }} if vision else {}),
+                },
             },
         }
     },
@@ -1400,7 +1427,7 @@ cfg = {
                            "physics, concurrency, security, visual checks of UIs and games, and bugs that resisted "
                            "2 fix attempts. Give it a full brief: goal, files, what was tried, exact errors.",
             "mode": "all",
-            "model": "zeus/qwen4-vision#max" if vision else "zeus/qwen4#max",
+            "model": "zeus/qwen4-vision#max",
             "steps": 200,
             "color": "#E040FB",
             "system": PRO_PROMPT,

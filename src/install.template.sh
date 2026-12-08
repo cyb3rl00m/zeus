@@ -268,7 +268,8 @@ tune_conf() {
   sed -i -e "s/^ZEUS_THREADS=.*/ZEUS_THREADS=$cores/" -e "s/^ZEUS_BATCH_THREADS=.*/ZEUS_BATCH_THREADS=$threads/" "$f"
   if (( vram >= 12 )); then
     # Plenty of VRAM: image encoder and embeddings on the GPU, default safety margin.
-    sed -i -e 's/^ZEUS_VISION_GPU=.*/ZEUS_VISION_GPU=1/' -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
+    sed -i -e 's/^ZEUS_VISION=.*/ZEUS_VISION=1/' -e 's/^ZEUS_VISION_GPU=.*/ZEUS_VISION_GPU=1/' \
+           -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
            -e 's/^ZEUS_EXTRA_ARGS=.*/ZEUS_EXTRA_ARGS=""/' "$f"
   fi
   if (( ram < 30 )); then
@@ -350,6 +351,16 @@ Terminal=false
 Categories=Development;
 ZEUS_EOF_DESKTOP
 
+  # /vision on|off|status in the OpenCode TUI: the shell block runs before the prompt is sent.
+  put_file "$OC_DIR/commands/vision.md" 644 <<'ZEUS_EOF_CMD_VISION'
+---
+description: Turn ZEUS vision on or off (on | off | status). Switching reloads the model (1-3 minutes).
+model: zeus/qwen4#fast
+---
+!`"$HOME/.local/bin/zeus" vision $1 2>&1 | tail -2`
+
+Tell the user the vision status shown above in one short line. Do not call any tools.
+ZEUS_EOF_CMD_VISION
   put_file "$OC_DIR/zeus/ZEUS.md" 644 <<'ZEUS_EOF_RULES'
 @@ZEUS_MD@@
 ZEUS_EOF_RULES
@@ -363,13 +374,12 @@ write_opencode_json() {
   local serena; serena="$(command -v serena || echo "$BIN_DIR/serena")"
   local json
   json=$(ZEUS_KEY="$(cat "$CONF_DIR/api-key")" ZEUS_SERENA="$serena" ZEUS_HOME="$ZEUS_HOME" OC_DIR="$OC_DIR" \
-    ZEUS_PORT="$ZEUS_PORT" ZEUS_CTX="$ZEUS_CTX" ZEUS_VISION="${ZEUS_VISION:-0}" python3 - <<'ZEUS_EOF_JSON'
+    ZEUS_PORT="$ZEUS_PORT" ZEUS_CTX="$ZEUS_CTX" python3 - <<'ZEUS_EOF_JSON'
 import json, os
 e = os.environ
 home = e["ZEUS_HOME"]
 fast = "zeus/qwen4#fast"
 PRO_PROMPT = r"""@@ZEUS_PRO@@"""
-vision = e["ZEUS_VISION"] == "1"
 variants = [{"id": "max", "body": {"reasoning_effort": "xhigh"}},
             {"id": "fast", "body": {"reasoning_effort": "low"}}]
 cfg = {
@@ -404,15 +414,15 @@ cfg = {
                     "variants": variants,
                 },
                 # Same server, but OpenCode may send images. Only zeus-pro uses it, so the fast modes never
-                # wait for image encoding. Present only when the vision projector is loaded.
-                **({"qwen4-vision": {
+                # wait for image encoding. Images work while vision is on (zeus vision on, or /vision on).
+                "qwen4-vision": {
                     "modelID": "zeus",
                     "name": "ZEUS Vision · Qwen4-35B-A3B (local)",
                     "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
                                      "temperature": True},
                     "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
                     "variants": variants,
-                }} if vision else {}),
+                },
             },
         }
     },
@@ -436,7 +446,7 @@ cfg = {
                            "physics, concurrency, security, visual checks of UIs and games, and bugs that resisted "
                            "2 fix attempts. Give it a full brief: goal, files, what was tried, exact errors.",
             "mode": "all",
-            "model": "zeus/qwen4-vision#max" if vision else "zeus/qwen4#max",
+            "model": "zeus/qwen4-vision#max",
             "steps": 200,
             "color": "#E040FB",
             "system": PRO_PROMPT,

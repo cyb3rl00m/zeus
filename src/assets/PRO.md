@@ -35,6 +35,8 @@ Use it for UIs, web apps and games, after the code checks pass:
    blank or black canvas, elements outside the screen, scaling.
 3. Describe what you see in plain words, compare it with the requirements, fix what is wrong, and screenshot again.
 4. Reading an image takes a few seconds: take only the screenshots you need.
+5. If reading the image fails with "image input is not supported", vision is off. Do not retry: tell the user
+   to run `/vision on` (or `zeus vision on`) and continue with the non-visual checks meanwhile.
 
 # Standards
 - Never claim something works without real output that shows it. Never invent output.
