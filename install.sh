@@ -924,7 +924,8 @@ bench() {
   start
   curl -fsS -m 600 "$URL/v1/chat/completions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
     -d '{"model":"zeus","reasoning_effort":"low","max_tokens":400,"messages":[{"role":"user","content":"Write a Python function that parses an ISO 8601 date string and returns a datetime, with error handling and a docstring."}]}' \
-    | jq -r '"prompt: \(.timings.prompt_per_second|floor) tok/s   generation: \(.timings.predicted_per_second*10|floor/10) tok/s   (\(.timings.predicted_n) tokens)"'
+    | jq -r '"generation: \(.timings.predicted_per_second*10|floor/10) tok/s   (\(.timings.predicted_n) tokens)"'
+  # The bench prompt is too short to measure reading speed; real work shows it: zeus stats
 }
 
 case "${1:-code}" in
