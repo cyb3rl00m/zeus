@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ZEUS model servers, started by systemd (zeus-llm.service / zeus-embed.service).
+set -euo pipefail
+ZEUS_HOME="$HOME/.local/share/zeus"
+# shellcheck source=/dev/null
+source "$HOME/.config/zeus/zeus.conf"
+export LLAMA_CACHE="$ZEUS_HOME/models"
+KEY_FILE="$HOME/.config/zeus/api-key"
+read -r -a extra <<< "${ZEUS_EXTRA_ARGS:-}"
+
+case "${1:-}" in
+  llm)
+    args=(serve -hf "$ZEUS_MODEL" --offline --alias zeus
+      --host 127.0.0.1 --port "$ZEUS_PORT" --api-key-file "$KEY_FILE" --no-webui --metrics
+      --jinja -c "$ZEUS_CTX" -np 1 -fa on -ctk q8_0 -ctv q8_0
+      -t "$ZEUS_THREADS" -tb "$ZEUS_BATCH_THREADS"
+      --reasoning-effort "$ZEUS_REASONING"
+      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0)
+    if (( ZEUS_MTP > 0 )); then args+=(--spec-type draft-mtp --spec-draft-n-max "$ZEUS_MTP"); fi
+    if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj); fi
+    exec "$ZEUS_HOME/bin/llama" "${args[@]}" "${extra[@]}"
+    ;;
+  embed)
+    args=(serve -hf "$ZEUS_EMBED_MODEL" --offline --alias embed
+      --host 127.0.0.1 --port "$ZEUS_EMBED_PORT" --api-key-file "$KEY_FILE" --no-webui
+      --embedding --pooling last -c 32768 -np 4 -b 8192 -ub 8192 -t 4)
+    if [[ "$ZEUS_EMBED_GPU" == 1 ]]; then args+=(-ngl all); else args+=(-ngl 0); fi
+    exec "$ZEUS_HOME/bin/llama" "${args[@]}"
+    ;;
+  *) echo "usage: zeus-server llm|embed" >&2; exit 2 ;;
+esac
