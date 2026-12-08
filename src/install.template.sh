@@ -267,8 +267,8 @@ tune_conf() {
   vram=$(vram_gb); ram=$(ram_gb)
   sed -i -e "s/^ZEUS_THREADS=.*/ZEUS_THREADS=$cores/" -e "s/^ZEUS_BATCH_THREADS=.*/ZEUS_BATCH_THREADS=$threads/" "$f"
   if (( vram >= 12 )); then
-    # Plenty of VRAM: keep image input and GPU embeddings, default safety margin.
-    sed -i -e 's/^ZEUS_VISION=.*/ZEUS_VISION=1/' -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
+    # Plenty of VRAM: image encoder and embeddings on the GPU, default safety margin.
+    sed -i -e 's/^ZEUS_VISION_GPU=.*/ZEUS_VISION_GPU=1/' -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
            -e 's/^ZEUS_EXTRA_ARGS=.*/ZEUS_EXTRA_ARGS=""/' "$f"
   fi
   if (( ram < 30 )); then
@@ -368,6 +368,10 @@ import json, os
 e = os.environ
 home = e["ZEUS_HOME"]
 fast = "zeus/qwen4#fast"
+PRO_PROMPT = r"""@@ZEUS_PRO@@"""
+vision = e["ZEUS_VISION"] == "1"
+variants = [{"id": "max", "body": {"reasoning_effort": "xhigh"}},
+            {"id": "fast", "body": {"reasoning_effort": "low"}}]
 cfg = {
     "$schema": "https://opencode.ai/config.json",
     "model": "zeus/qwen4",
@@ -395,16 +399,20 @@ cfg = {
                     "modelID": "zeus",
                     "name": "ZEUS · Qwen4-35B-A3B (local)",
                     "capabilities": {"tools": True,
-                                     # images only when the vision projector is loaded, else the server rejects them
-                                     "input": ["text", "image"] if e["ZEUS_VISION"] == "1" else ["text"],
-                                     "output": ["text"],
+                                     "input": ["text"], "output": ["text"], "temperature": True},
+                    "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
+                    "variants": variants,
+                },
+                # Same server, but OpenCode may send images. Only zeus-pro uses it, so the fast modes never
+                # wait for image encoding. Present only when the vision projector is loaded.
+                **({"qwen4-vision": {
+                    "modelID": "zeus",
+                    "name": "ZEUS Vision · Qwen4-35B-A3B (local)",
+                    "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
                                      "temperature": True},
                     "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
-                    "variants": [
-                        {"id": "max", "body": {"reasoning_effort": "xhigh"}},
-                        {"id": "fast", "body": {"reasoning_effort": "low"}},
-                    ],
-                }
+                    "variants": variants,
+                }} if vision else {}),
             },
         }
     },
@@ -424,12 +432,14 @@ cfg = {
             "color": "#F5C518",
         },
         "zeus-pro": {
-            "description": "ZEUS Pro: maximum thinking for architecture, hard algorithms, physics, concurrency, security "
-                           "and bugs that resisted 2 fix attempts. Give it a full brief: goal, files, what failed, exact errors.",
+            "description": "ZEUS Pro: senior engineer with maximum thinking and vision. For architecture, hard algorithms, "
+                           "physics, concurrency, security, visual checks of UIs and games, and bugs that resisted "
+                           "2 fix attempts. Give it a full brief: goal, files, what was tried, exact errors.",
             "mode": "all",
-            "model": "zeus/qwen4#max",
-            "steps": 150,
+            "model": "zeus/qwen4-vision#max" if vision else "zeus/qwen4#max",
+            "steps": 200,
             "color": "#E040FB",
+            "system": PRO_PROMPT,
         },
         "review": {
             "description": "Reviews the current changes (git diff) for bugs, missed edge cases, security issues "

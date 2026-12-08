@@ -15,7 +15,8 @@ and publish releases.
 | **llama.cpp** (Vulkan, built from source) | Runs the model on AMD, NVIDIA or Intel GPUs. Auto-fits the model into your VRAM, multi-token prediction for speed. |
 | **Qwen4-35B-A3B** | Mixture-of-experts model: 35B parameters, only 3B active per token, so it runs on an 8 GB GPU plus RAM. |
 | **OpenCode V2** | The agent harness: terminal UI (`zeus`) and browser UI (`zeus web`). |
-| **3 modes** | `zeus-lightning` (low thinking, fast), `zeus` (default), `zeus-pro` (maximum thinking). Switch with **Shift+Tab**. |
+| **3 modes** | `zeus-lightning` (low thinking, fast), `zeus` (default), `zeus-pro` (maximum thinking, professional debugging method, vision). Switch with **Shift+Tab**. |
+| **Visual tests** | `zeus-pro` takes headless-browser screenshots of your UI or game and looks at them. The image encoder runs on the CPU by default, so it costs no VRAM. |
 | **zeus-tools** (MCP) | `code_search`: hybrid keyword + embedding search (RAG). `repo_map`: files and their symbols. `verify`: runs lint, type checks, builds, tests and HTML script checks in one call. |
 | **Serena** | Language-server tools: find symbols and references, rename safely, per-file diagnostics. |
 | **Context7 + web search** | Up-to-date library docs and free keyless web search, so ZEUS looks things up instead of guessing. |
@@ -63,7 +64,7 @@ The first start loads the model (1-3 minutes). Then describe a task. Good habits
 | Command | What it does |
 |---|---|
 | `zeus [dir]` | Start the model if needed and open ZEUS in a folder |
-| `zeus web` | Browser UI (image upload needs `ZEUS_VISION=1`) |
+| `zeus web` | Browser UI (upload images when using `zeus-pro`) |
 | `zeus on` / `zeus off` | Load / unload the model (frees RAM and VRAM, e.g. for gaming) |
 | `zeus restart` | Reload after changing settings |
 | `zeus status` / `zeus logs` | Server state / live logs |
@@ -84,7 +85,7 @@ Measured on a Ryzen 5 3600X, Radeon RX 7600 (8 GB) and 32 GB DDR4:
 Tips:
 
 - **Keep VRAM free.** A completely full GPU makes ZEUS several times slower. On 8 GB cards the installer
-  turns image input off, runs embeddings on the CPU and keeps 2 GB free (`ZEUS_EXTRA_ARGS="-fitt 2048"`).
+  runs the image encoder and embeddings on the CPU and keeps 2 GB free (`ZEUS_EXTRA_ARGS="-fitt 2048"`).
   Check with `cat /sys/class/drm/card*/device/mem_info_vram_used` (AMD).
 - Measure every change with `zeus bench` and `zeus stats`.
 - Larger batches (`-ub 2048 -b 2048`) helped prompt speed but halved writing speed on an 8 GB card.

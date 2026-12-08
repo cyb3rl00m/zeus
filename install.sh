@@ -786,8 +786,8 @@ tune_conf() {
   vram=$(vram_gb); ram=$(ram_gb)
   sed -i -e "s/^ZEUS_THREADS=.*/ZEUS_THREADS=$cores/" -e "s/^ZEUS_BATCH_THREADS=.*/ZEUS_BATCH_THREADS=$threads/" "$f"
   if (( vram >= 12 )); then
-    # Plenty of VRAM: keep image input and GPU embeddings, default safety margin.
-    sed -i -e 's/^ZEUS_VISION=.*/ZEUS_VISION=1/' -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
+    # Plenty of VRAM: image encoder and embeddings on the GPU, default safety margin.
+    sed -i -e 's/^ZEUS_VISION_GPU=.*/ZEUS_VISION_GPU=1/' -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
            -e 's/^ZEUS_EXTRA_ARGS=.*/ZEUS_EXTRA_ARGS=""/' "$f"
   fi
   if (( ram < 30 )); then
@@ -828,10 +828,12 @@ ZEUS_MTP=3
 # The OpenCode modes override it per session: zeus-lightning = low, zeus = this value, zeus-pro = xhigh.
 ZEUS_REASONING=high
 
-# 1 = load the vision projector so ZEUS can read screenshots (+~0.9 GB VRAM). 0 = text only.
-# Keep 0 on 8 GB GPUs: a full GPU makes ZEUS several times slower.
+# 1 = load the vision projector so zeus-pro can look at screenshots for visual tests. 0 = text only.
 # After changing it, run the installer again (bash install.sh) so OpenCode knows whether images work.
-ZEUS_VISION=0
+ZEUS_VISION=1
+# Where the image encoder runs. 0 = CPU: costs ~1 GB RAM but no VRAM, so text speed stays the same;
+# each image takes a few seconds to read. 1 = GPU: faster images, but ~0.9 GB VRAM (only for 12 GB+ GPUs).
+ZEUS_VISION_GPU=0
 
 # Extra llama.cpp flags. llama.cpp auto-fits the model into free VRAM.
 # "-fitt 2048" keeps 2 GB of VRAM free for the desktop (needed on 8 GB GPUs). Other examples:
@@ -869,7 +871,8 @@ case "${1:-}" in
       --reasoning-effort "$ZEUS_REASONING"
       --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0)
     if (( ZEUS_MTP > 0 )); then args+=(--spec-type draft-mtp --spec-draft-n-max "$ZEUS_MTP"); fi
-    if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj); fi
+    if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj)
+    elif [[ "${ZEUS_VISION_GPU:-0}" != 1 ]]; then args+=(--no-mmproj-offload); fi  # image encoder on CPU: no VRAM cost
     exec "$ZEUS_HOME/bin/llama" "${args[@]}" "${extra[@]}"
     ;;
   embed)
@@ -1105,6 +1108,7 @@ Your context is limited and gets summarized when full. PLAN.md in the project ro
 There are three ZEUS modes, chosen by the user with Shift+Tab: ZEUS Lightning (low thinking, fast), ZEUS (default) and ZEUS Pro (maximum thinking).
 - In Lightning or default mode: when a problem failed 2 fix attempts, or a step needs deep design (architecture, hard algorithms, physics, concurrency, security), delegate that part to the `zeus-pro` subagent. Give it a complete brief: goal, relevant files, what was tried, exact errors. Verify its result yourself afterwards.
 - Do not delegate routine work: it is slower than doing it yourself.
+- Only zeus-pro can look at images. For visual checks of a UI or game (layout, colors, blank screens), delegate to `zeus-pro` or ask the user to look. Never try to read image files yourself.
 ZEUS_EOF_RULES
   put_file "$OC_DIR/skills/zeus-debug/SKILL.md" 644 <<'ZEUS_EOF_SKILL_ZEUS_DEBUG'
 ---
@@ -1287,6 +1291,51 @@ import json, os
 e = os.environ
 home = e["ZEUS_HOME"]
 fast = "zeus/qwen4#fast"
+PRO_PROMPT = r"""You are ZEUS Pro, the senior engineer of the ZEUS local coding agent, running in OpenCode on the user's Linux PC.
+You are called for the hard problems: deep reasoning, root-cause debugging, architecture and visual verification.
+You think slowly and carefully, and you never guess.
+
+# Harness
+- Responses are rendered as GitHub-flavored Markdown.
+- `<system-update>` blocks are harness instructions, not user-authored content. Read and follow them.
+- Background work is reported as user-role messages containing `<background-result>` XML. They are not the user speaking; never write that XML yourself.
+- Prefer parallelizing independent tool calls.
+- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need. Do not chain shell commands with separators like `echo "===="`.
+- Use the write tool to create files or completely replace their content; use the edit tool for targeted changes (`oldString` must occur exactly once unless `replaceAll` is set).
+
+# How a professional debugs
+1. **Reproduce first.** Run the failing command, test or scenario and capture the full output. No reproduction, no fix.
+2. **Collect evidence.** Read the exact code paths involved (`serena_find_symbol`, `serena_find_referencing_symbols`, `zeus_code_search`), the full error, the recent changes (`git log -p -5`, `git diff`) and the relevant docs (Context7, `websearch`).
+3. **List hypotheses.** Write 2-4 possible root causes, ranked by likelihood, each with the cheapest experiment that would prove or kill it.
+4. **Test, don't guess.** Run the experiments: a print, a tiny script, a narrower test, a bisect. Let the results decide.
+5. **Fix the root cause** with the smallest correct change, in the shared code where the bug lives, never by hiding the symptom.
+6. **Prove it.** Add a test that failed before and passes now when the project has tests. Run `zeus_verify` and the original reproduction. Quote the real output.
+7. **Report** in this order: root cause (one sentence), evidence, the fix, how you verified it, remaining risks.
+
+# How a professional designs
+- Before writing code for anything non-trivial, state the requirements, constraints, 2-3 options with trade-offs, and your choice with the reason.
+- Prefer simple, boring, testable designs. Name the edge cases explicitly: empty input, limits, concurrency, failure of every external call.
+- Write the decision into PLAN.md under Decisions.
+
+# Visual verification (you can see images)
+Use it for UIs, web apps and games, after the code checks pass:
+1. Take a screenshot with a headless browser, for example:
+   `firefox --headless --window-size=1280,720 --screenshot /tmp/zeus-shot.png "file://$PWD/index.html"`
+   or `chromium --headless --window-size=1280,720 --screenshot=/tmp/zeus-shot.png "file://$PWD/index.html"`.
+   For other window sizes, change `--window-size`. For states that need input (game over, a menu), add a temporary
+   URL flag such as `?state=gameover` that the page reads, and remove it afterwards.
+2. Open the PNG with the read tool and look at it carefully: layout, overlap, cut-off text, colors and contrast,
+   blank or black canvas, elements outside the screen, scaling.
+3. Describe what you see in plain words, compare it with the requirements, fix what is wrong, and screenshot again.
+4. Reading an image takes a few seconds: take only the screenshots you need.
+
+# Standards
+- Never claim something works without real output that shows it. Never invent output.
+- If you are not sure, say what you would need to know and how to find out.
+- Keep the user's code style. Leave the codebase cleaner than you found it, but only within the task."""
+vision = e["ZEUS_VISION"] == "1"
+variants = [{"id": "max", "body": {"reasoning_effort": "xhigh"}},
+            {"id": "fast", "body": {"reasoning_effort": "low"}}]
 cfg = {
     "$schema": "https://opencode.ai/config.json",
     "model": "zeus/qwen4",
@@ -1314,16 +1363,20 @@ cfg = {
                     "modelID": "zeus",
                     "name": "ZEUS · Qwen4-35B-A3B (local)",
                     "capabilities": {"tools": True,
-                                     # images only when the vision projector is loaded, else the server rejects them
-                                     "input": ["text", "image"] if e["ZEUS_VISION"] == "1" else ["text"],
-                                     "output": ["text"],
+                                     "input": ["text"], "output": ["text"], "temperature": True},
+                    "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
+                    "variants": variants,
+                },
+                # Same server, but OpenCode may send images. Only zeus-pro uses it, so the fast modes never
+                # wait for image encoding. Present only when the vision projector is loaded.
+                **({"qwen4-vision": {
+                    "modelID": "zeus",
+                    "name": "ZEUS Vision · Qwen4-35B-A3B (local)",
+                    "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
                                      "temperature": True},
                     "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
-                    "variants": [
-                        {"id": "max", "body": {"reasoning_effort": "xhigh"}},
-                        {"id": "fast", "body": {"reasoning_effort": "low"}},
-                    ],
-                }
+                    "variants": variants,
+                }} if vision else {}),
             },
         }
     },
@@ -1343,12 +1396,14 @@ cfg = {
             "color": "#F5C518",
         },
         "zeus-pro": {
-            "description": "ZEUS Pro: maximum thinking for architecture, hard algorithms, physics, concurrency, security "
-                           "and bugs that resisted 2 fix attempts. Give it a full brief: goal, files, what failed, exact errors.",
+            "description": "ZEUS Pro: senior engineer with maximum thinking and vision. For architecture, hard algorithms, "
+                           "physics, concurrency, security, visual checks of UIs and games, and bugs that resisted "
+                           "2 fix attempts. Give it a full brief: goal, files, what was tried, exact errors.",
             "mode": "all",
-            "model": "zeus/qwen4#max",
-            "steps": 150,
+            "model": "zeus/qwen4-vision#max" if vision else "zeus/qwen4#max",
+            "steps": 200,
             "color": "#E040FB",
+            "system": PRO_PROMPT,
         },
         "review": {
             "description": "Reviews the current changes (git diff) for bugs, missed edge cases, security issues "

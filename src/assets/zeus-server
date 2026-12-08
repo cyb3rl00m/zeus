@@ -17,7 +17,8 @@ case "${1:-}" in
       --reasoning-effort "$ZEUS_REASONING"
       --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0)
     if (( ZEUS_MTP > 0 )); then args+=(--spec-type draft-mtp --spec-draft-n-max "$ZEUS_MTP"); fi
-    if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj); fi
+    if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj)
+    elif [[ "${ZEUS_VISION_GPU:-0}" != 1 ]]; then args+=(--no-mmproj-offload); fi  # image encoder on CPU: no VRAM cost
     exec "$ZEUS_HOME/bin/llama" "${args[@]}" "${extra[@]}"
     ;;
   embed)

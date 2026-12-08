@@ -26,6 +26,7 @@ out = (tpl.replace("@@ZEUS_TOOLS_PY@@", body(src / "zeus_tools.py", "ZEUS_EOF_TO
           .replace("@@ZEUS_SERVER@@", body(a / "zeus-server", "ZEUS_EOF_SERVER"))
           .replace("@@ZEUS_LAUNCHER@@", body(a / "zeus", "ZEUS_EOF_LAUNCHER"))
           .replace("@@ZEUS_MD@@", body(a / "ZEUS.md", "ZEUS_EOF_RULES"))
+          .replace("@@ZEUS_PRO@@", body(a / "PRO.md", '"""'))
           .replace("@@SKILLS@@", "\n".join(skills)))
 assert "@@" not in out, "unreplaced placeholder"
 (root / "install.sh").write_text(out)
