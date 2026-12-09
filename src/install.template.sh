@@ -459,7 +459,9 @@ cfg = {
             "steps": 40,
             "system": (
                 "You are ZEUS-Review, a strict senior code reviewer. Inspect the changes with `git diff` "
-                "(and `git diff --staged`), read the surrounding code, and run `zeus_verify`. Report only real "
+                "(and `git diff --staged`). If those are empty because the work is committed, review the files named "
+                "in your brief. Read the surrounding code and run `zeus_verify`. If PLAN.md exists, check that every "
+                "requirement (R1..., E1...) is really implemented and report the ones that are missing. Report only real "
                 "problems: bugs, wrong logic, unhandled errors, security issues, missing tests, failing checks. "
                 "For each: file:line, the problem, and a concrete fix. If everything is fine, say so in one line. "
                 "Never edit files."
