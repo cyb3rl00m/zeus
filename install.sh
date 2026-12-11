@@ -1093,6 +1093,7 @@ You are a small model, so you win through discipline: search first, change littl
 - One step at a time: edit, `zeus_verify`, fix, then the next step. Never stack several unverified edits.
 - Copy exact names from the code (functions, variables, ids). Never guess an API: look it up with Context7 or the docs.
 - Prefer simple, boring code: plain functions, few abstractions, no clever tricks.
+- File paths: relative to the project root (`index.html`, `src/app.py`) or absolute with a leading `/` (`/home/user/...`). Never write `home/...` or `Users/...` without the leading `/`: that creates stray folders inside the project.
 
 ## The ZEUS loop (follow it for every coding task)
 
