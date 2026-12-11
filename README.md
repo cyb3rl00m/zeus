@@ -58,7 +58,7 @@ The first start loads the model (under a minute). Then describe a task. Good hab
   `zeus-pro` for hard bugs and design. Lightning and `zeus` are told to hand stubborn problems to Pro.
 - **Big tasks**: ZEUS writes `PLAN.md` first (goal, decisions, checklist). Then send
   `Do the next unchecked step in PLAN.md.` one step at a time.
-- **New session per step or feature** (Ctrl+X then N). ZEUS continues from PLAN.md. A fresh context is faster and keeps the small model accurate.
+- **New session per step or feature** (Ctrl+X then N). ZEUS continues from PLAN.md. The context is small (32K on 8 GB GPUs), so fresh sessions keep it fast and accurate.
 - `@review` checks your changes, `@zeus-ship` publishes to GitHub.
 
 | Command | What it does |
@@ -83,7 +83,7 @@ Tips:
 
 - **Keep VRAM free.** If the model does not fit, part of it runs on the CPU and ZEUS gets several times slower.
   On 8 GB cards ZEUS keeps 1 GB free (`ZEUS_EXTRA_ARGS="-fitt 1024"`), runs the image encoder and embeddings
-  on the CPU. Measured on a Radeon RX 7600 with Q4_K_M and a 64K context: ~47 tokens/s, 7.1 GiB VRAM used. Check with `cat /sys/class/drm/card*/device/mem_info_vram_used` (AMD).
+  on the CPU and uses a 32K context. Check with `cat /sys/class/drm/card*/device/mem_info_vram_used` (AMD).
 - Measure every change with `zeus bench` and `zeus stats`.
 - Use Lightning for simple steps and `zeus` for logic. Small steps per session beat one huge session.
 
