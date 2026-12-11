@@ -28,7 +28,7 @@ safe_rm() {
 }
 
 [[ $EUID -ne 0 ]] || { echo "Run as your normal user, not root."; exit 1; }
-echo "${c_y}This removes ZEUS: model servers, the downloaded models, llama.cpp build, tools, configs and the app entry.${c_0}"
+echo "${c_y}This removes ZEUS: model servers, ~40 GB of models, llama.cpp build, tools, configs and the app entry.${c_0}"
 ask "Uninstall ZEUS?" || exit 0
 
 # 1. Stop servers

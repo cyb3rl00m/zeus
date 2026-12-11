@@ -1,7 +1,7 @@
 # ⚡ ZEUS
 
 **A fully local AI coding agent for Linux.** No cloud model, no subscription, no API keys.
-ZEUS runs Qwen3.5-9B on your own GPU through llama.cpp and drives it with OpenCode,
+ZEUS runs Qwen4-35B-A3B on your own GPU through llama.cpp and drives it with OpenCode,
 plus a set of tools that help a small local model write better code: code search, a repo map,
 a one-call verifier, LSP-powered code navigation, docs lookup and web search.
 
@@ -12,23 +12,23 @@ and publish releases.
 
 | Part | What it does |
 |---|---|
-| **llama.cpp** (Vulkan, built from source) | Runs the model on AMD, NVIDIA or Intel GPUs. Auto-fits the model into your VRAM. |
-| **Qwen3.5-9B** | Dense 9B model with tool calling, thinking mode and vision. Fits fully into an 8 GB GPU (Q4_K_M), so it is fast. 12 GB+ GPUs get Q6_K or Q8_0 automatically. |
+| **llama.cpp** (Vulkan, built from source) | Runs the model on AMD, NVIDIA or Intel GPUs. Auto-fits the model into your VRAM, multi-token prediction for speed. |
+| **Qwen4-35B-A3B** | Mixture-of-experts model: 35B parameters, only 3B active per token, so it runs on an 8 GB GPU plus RAM. |
 | **OpenCode V2** | The agent harness: terminal UI (`zeus`) and browser UI (`zeus web`). |
-| **3 modes** | `zeus-lightning` (no thinking, fastest), `zeus` (default, thinking on), `zeus-pro` (thinking, more steps, professional debugging method, vision). Switch with **Shift+Tab**. |
-| **Visual tests** | `zeus-pro` takes headless-browser screenshots of your UI or game and looks at them. Turn it on with `/vision on` inside OpenCode (or `zeus vision on`). On 8 GB GPUs the image encoder runs on the CPU, so it costs no VRAM. |
+| **3 modes** | `zeus-lightning` (low thinking, fast), `zeus` (default), `zeus-pro` (maximum thinking, professional debugging method, vision). Switch with **Shift+Tab**. |
+| **Visual tests** | `zeus-pro` takes headless-browser screenshots of your UI or game and looks at them. Turn it on with `/vision on` inside OpenCode (or `zeus vision on`). The image encoder runs on the CPU, so it costs no VRAM, but ~15% speed while on. |
 | **zeus-tools** (MCP) | `code_search`: hybrid keyword + embedding search (RAG). `repo_map`: files and their symbols. `verify`: runs lint, type checks, builds, tests and HTML script checks in one call. |
 | **Serena** | Language-server tools: find symbols and references, rename safely, per-file diagnostics. |
 | **Context7 + web search** | Up-to-date library docs and free keyless web search, so ZEUS looks things up instead of guessing. |
-| **Rules + 7 skills** | Search before acting, small edits in chunks, verify every step, PLAN.md as long-term memory, requirements + expert checklist, review before finishing. Skills: plan, debug, tests, refactor, new project, web apps/games, ship to GitHub. |
+| **Rules + 7 skills** | Search before acting, small edits, verify everything, PLAN.md as long-term memory. Skills: plan, debug, tests, refactor, new project, web apps/games, ship to GitHub. |
 | **GitHub** | `gh` login. ZEUS can commit, push, open PRs and publish releases. Force-push and repo deletion are blocked. |
 
 ## Requirements
 
 - **Linux** with systemd: Arch / CachyOS / Manjaro / EndeavourOS, Debian / Ubuntu / Mint / Pop!_OS, or Fedora.
 - **GPU** with a working Vulkan driver and **8 GB VRAM or more** (AMD: Mesa RADV, NVIDIA: proprietary driver, Intel Arc: Mesa).
-- **RAM**: 16 GB or more.
-- **Disk**: about 20 GB free (models are ~8 GB).
+- **RAM**: 32 GB recommended, 24 GB minimum (uses a smaller quant).
+- **Disk**: about 50 GB free (models are ~40 GB).
 - A GitHub account (optional, for pushing).
 
 ## Install
@@ -40,7 +40,7 @@ bash install.sh
 ```
 
 The installer asks for your sudo password (system packages only), logs you in to GitHub in the browser,
-builds llama.cpp (5-15 minutes) and downloads the models (~8 GB). It tunes the settings to your PC:
+builds llama.cpp (5-15 minutes) and downloads the models (~40 GB). It tunes the settings to your PC:
 CPU cores, GPU memory and RAM. If it stops, fix the error and run it again: it resumes.
 
 Works from bash, zsh or fish: always start it with `bash install.sh`.
@@ -52,13 +52,13 @@ cd ~/Projects/my-app
 zeus
 ```
 
-The first start loads the model (under a minute). Then describe a task. Good habits:
+The first start loads the model (1-3 minutes). Then describe a task. Good habits:
 
 - **Pick the mode** with Shift+Tab: Lightning for small apps and simple edits, `zeus` for real features,
   `zeus-pro` for hard bugs and design. Lightning and `zeus` are told to hand stubborn problems to Pro.
 - **Big tasks**: ZEUS writes `PLAN.md` first (goal, decisions, checklist). Then send
   `Do the next unchecked step in PLAN.md.` one step at a time.
-- **New session per step or feature** (Ctrl+X then N). ZEUS continues from PLAN.md. The context is small (32K on 8 GB GPUs), so fresh sessions keep it fast and accurate.
+- **New session per feature** (Ctrl+X then N). ZEUS continues from PLAN.md, and a fresh context is faster.
 - `@review` checks your changes, `@zeus-ship` publishes to GitHub.
 
 | Command | What it does |
@@ -77,15 +77,19 @@ The first start loads the model (under a minute). Then describe a task. Good hab
 
 ## Performance and tuning
 
-ZEUS runs a 9B model fully on the GPU, so speed depends on GPU memory bandwidth, not on system RAM.
+Measured on a Ryzen 5 3600X, Radeon RX 7600 (8 GB) and 32 GB DDR4:
+
+- prompt reading: ~185 tokens/s, writing: ~15-18 tokens/s
+- a small single-file game (Snake, ~380 lines) with `zeus-lightning`: about 10 minutes from prompt to pushed repo
+- a large game with a full test harness (~1,400 lines) with `zeus`: hours. Most of the time is the model thinking, so use Lightning where it is good enough.
 
 Tips:
 
-- **Keep VRAM free.** If the model does not fit, part of it runs on the CPU and ZEUS gets several times slower.
-  On 8 GB cards ZEUS keeps 1 GB free (`ZEUS_EXTRA_ARGS="-fitt 1024"`), runs the image encoder and embeddings
-  on the CPU and uses a 32K context. Check with `cat /sys/class/drm/card*/device/mem_info_vram_used` (AMD).
+- **Keep VRAM free.** A completely full GPU makes ZEUS several times slower. On 8 GB cards the installer
+  runs the image encoder and embeddings on the CPU and keeps 2 GB free (`ZEUS_EXTRA_ARGS="-fitt 2048"`).
+  Check with `cat /sys/class/drm/card*/device/mem_info_vram_used` (AMD).
 - Measure every change with `zeus bench` and `zeus stats`.
-- Use Lightning for simple steps and `zeus` for logic. Small steps per session beat one huge session.
+- Larger batches (`-ub 2048 -b 2048`) helped prompt speed but halved writing speed on an 8 GB card.
 
 ## Privacy
 
