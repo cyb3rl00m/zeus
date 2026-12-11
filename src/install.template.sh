@@ -380,6 +380,8 @@ e = os.environ
 home = e["ZEUS_HOME"]
 fast = "zeus/qwen4#fast"
 PRO_PROMPT = r"""@@ZEUS_PRO@@"""
+# Advertise less context than the server has, so compaction starts while the summary still fits.
+ctx_limit = int(e["ZEUS_CTX"]) - 16384
 variants = [{"id": "max", "body": {"reasoning_effort": "xhigh"}},
             {"id": "fast", "body": {"reasoning_effort": "low"}}]
 cfg = {
@@ -410,7 +412,7 @@ cfg = {
                     "name": "ZEUS · Qwen4-35B-A3B (local)",
                     "capabilities": {"tools": True,
                                      "input": ["text"], "output": ["text"], "temperature": True},
-                    "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
+                    "limit": {"context": ctx_limit, "output": 16384},
                     "variants": variants,
                 },
                 # Same server, but OpenCode may send images. Only zeus-pro uses it, so the fast modes never
@@ -420,7 +422,7 @@ cfg = {
                     "name": "ZEUS Vision · Qwen4-35B-A3B (local)",
                     "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
                                      "temperature": True},
-                    "limit": {"context": int(e["ZEUS_CTX"]), "output": 16384},
+                    "limit": {"context": ctx_limit, "output": 16384},
                     "variants": variants,
                 },
             },
