@@ -39,7 +39,7 @@ ok()   { printf '%s✔ %s%s\n' "$c_g" "$*" "$c_0"; }
 warn() { printf '%s! %s%s\n' "$c_y" "$*" "$c_0"; }
 die()  { printf '%s✘ %s%s\n' "$c_r" "$*" "$c_0" >&2; exit 1; }
 trap 'die "Install failed at line $LINENO. Fix the error above and run the installer again (it resumes)."' ERR
-ask()  { local a; read -r -p "$1 [y/N] " a; [[ "$a" =~ ^[Yy]$ ]]; }
+ask()  { local a; read -r -p "$1 [y/N] " a < /dev/tty; [[ "$a" =~ ^[Yy]$ ]]; }
 
 # ---------------------------------------------------------------- manifest
 # Every file ZEUS creates or replaces is recorded, so uninstall.sh can undo it exactly.
@@ -769,10 +769,10 @@ github_login() {
   fi
   gh auth setup-git
   if [[ -z "$(git config --global user.name || true)" ]]; then
-    local n; read -r -p "Git author name: " n; git config --global user.name "$n"
+    local n; read -r -p "Git author name: " n < /dev/tty; git config --global user.name "$n"
   fi
   if [[ -z "$(git config --global user.email || true)" ]]; then
-    local e; read -r -p "Git author email (GitHub noreply address is fine): " e; git config --global user.email "$e"
+    local e; read -r -p "Git author email (GitHub noreply address is fine): " e < /dev/tty; git config --global user.email "$e"
   fi
   ok "GitHub: $(gh api user --jq .login 2>/dev/null || echo 'logged in')"
 }

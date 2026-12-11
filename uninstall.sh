@@ -16,7 +16,7 @@ YES=0; [[ "${1:-}" == "-y" ]] && YES=1
 c_y=$'\033[1;33m'; c_g=$'\033[1;32m'; c_0=$'\033[0m'
 ok()   { printf '%s✔ %s%s\n' "$c_g" "$*" "$c_0"; }
 warn() { printf '%s! %s%s\n' "$c_y" "$*" "$c_0"; }
-ask()  { (( YES )) && return 0; local a; read -r -p "$1 [y/N] " a; [[ "$a" =~ ^[Yy]$ ]]; }
+ask()  { (( YES )) && return 0; local a; read -r -p "$1 [y/N] " a < /dev/tty; [[ "$a" =~ ^[Yy]$ ]]; }
 
 # Only ever delete inside the home directory, never the home directory itself.
 safe_rm() {
