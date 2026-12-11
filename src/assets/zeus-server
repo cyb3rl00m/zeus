@@ -14,8 +14,8 @@ case "${1:-}" in
       --host 127.0.0.1 --port "$ZEUS_PORT" --api-key-file "$KEY_FILE" --no-webui --metrics
       --jinja -c "$ZEUS_CTX" -np 1 -fa on -ctk q8_0 -ctv q8_0
       -t "$ZEUS_THREADS" -tb "$ZEUS_BATCH_THREADS"
-      --reasoning-effort "$ZEUS_REASONING"
-      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0)
+      --chat-template-kwargs "{\"enable_thinking\": $([[ "${ZEUS_THINKING:-1}" == 1 ]] && echo true || echo false)}"
+      --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0 --presence-penalty 0.0)  # Qwen3.5 precise-coding settings
     if (( ZEUS_MTP > 0 )); then args+=(--spec-type draft-mtp --spec-draft-n-max "$ZEUS_MTP"); fi
     if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj)
     elif [[ "${ZEUS_VISION_GPU:-0}" != 1 ]]; then args+=(--no-mmproj-offload); fi  # image encoder on CPU: no VRAM cost

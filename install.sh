@@ -3,7 +3,7 @@
 #  ZEUS installer - fully local AI coding agent for Linux
 #  Distros: Arch / CachyOS / Manjaro, Debian / Ubuntu / Mint / Pop!_OS, Fedora
 #
-#  Engine : llama.cpp (Vulkan, built from source) + Qwen4-35B-A3B (Q4_K_M, MTP)
+#  Engine : llama.cpp (Vulkan, built from source) + Qwen3.5-9B (fully on the GPU)
 #  Agent  : OpenCode V2 with the ZEUS agent, skills and search-first rules
 #  Boosts : hybrid RAG code search, repo map, one-call verifier (zeus-tools MCP),
 #           Serena (LSP symbols + diagnostics), Context7 docs, free web search
@@ -114,9 +114,8 @@ preflight() {
   ram=$(ram_gb)
   disk=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9)
   ok "Distro family: $FAMILY · RAM ${ram} GB · free disk ${disk} GB"
-  (( ram >= 22 )) || die "ZEUS needs at least 24 GB RAM (32 GB recommended). This PC has ${ram} GB."
-  (( ram >= 30 )) || warn "Less than 32 GB RAM: ZEUS will use a smaller model quant (UD-Q3_K_XL)."
-  if (( disk < 50 )) && [[ ! -d "$ZEUS_HOME/models" ]]; then die "Need about 50 GB free disk (models are ~40 GB)."; fi
+  (( ram >= 15 )) || die "ZEUS needs at least 16 GB RAM. This PC has ${ram} GB."
+  if (( disk < 20 )) && [[ ! -d "$ZEUS_HOME/models" ]]; then die "Need about 20 GB free disk (models are ~8 GB)."; fi
 
   local p
   for p in 8090 8091; do
@@ -194,11 +193,12 @@ build_llama() {
 }
 
 download_models() {
-  step "Downloading models (~40 GB, resumes if interrupted)"
+  step "Downloading models (~8 GB, resumes if interrupted)"
   # shellcheck source=/dev/null
   source "$CONF_DIR/zeus.conf"
   export LLAMA_CACHE="$ZEUS_HOME/models"
-  "$ZEUS_HOME/bin/llama" download -hf "$ZEUS_MODEL" --mtp
+  local mtp=(); (( ${ZEUS_MTP:-0} > 0 )) && mtp=(--mtp)
+  "$ZEUS_HOME/bin/llama" download -hf "$ZEUS_MODEL" "${mtp[@]}"
   "$ZEUS_HOME/bin/llama" download -hf "$ZEUS_EMBED_MODEL"
   ok "Models downloaded to $LLAMA_CACHE"
 }
@@ -791,8 +791,11 @@ tune_conf() {
            -e 's/^ZEUS_EMBED_GPU=.*/ZEUS_EMBED_GPU=1/' \
            -e 's/^ZEUS_EXTRA_ARGS=.*/ZEUS_EXTRA_ARGS=""/' "$f"
   fi
-  if (( ram < 30 )); then
-    sed -i 's|^ZEUS_MODEL=.*|ZEUS_MODEL="unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL"|' "$f"
+  # Bigger GPUs: a higher-quality quant and a longer context, still fully on the GPU.
+  if (( vram >= 16 )); then
+    sed -i -e 's|^ZEUS_MODEL=.*|ZEUS_MODEL="unsloth/Qwen3.5-9B-GGUF:Q8_0"|' -e 's/^ZEUS_CTX=.*/ZEUS_CTX=65536/' "$f"
+  elif (( vram >= 12 )); then
+    sed -i -e 's|^ZEUS_MODEL=.*|ZEUS_MODEL="unsloth/Qwen3.5-9B-GGUF:Q6_K"|' -e 's/^ZEUS_CTX=.*/ZEUS_CTX=65536/' "$f"
   fi
   ok "Tuned for ${cores} cores / ${threads} threads, ${vram} GB VRAM, ${ram} GB RAM"
 }
@@ -810,24 +813,28 @@ write_config() {
 # The installer tuned these to this PC (CPU cores, GPU memory, RAM). Measure changes with: zeus bench
 
 # Main model (Hugging Face repo:quant, cached in ~/.local/share/zeus/models).
-# 32 GB RAM or more: ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M
-# 24-31 GB RAM:      unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL   (after a change run: zeus update-models)
-ZEUS_MODEL="ggml-org/Qwen4-35B-A3B-GGUF:Q4_K_M"
+# Qwen3.5-9B: a dense 9B model that fits fully into the GPU. Pick the quant by VRAM:
+#   8 GB:  unsloth/Qwen3.5-9B-GGUF:Q4_K_M   (5.7 GB)
+#   12 GB: unsloth/Qwen3.5-9B-GGUF:Q6_K     (7.5 GB, better quality)
+#   16 GB: unsloth/Qwen3.5-9B-GGUF:Q8_0     (9.5 GB, near-lossless)
+# After a change run: zeus update-models
+ZEUS_MODEL="unsloth/Qwen3.5-9B-GGUF:Q4_K_M"
 ZEUS_PORT=8090
 
-# Context window in tokens. 65536 is the sweet spot for 32 GB RAM.
-ZEUS_CTX=65536
+# Context window in tokens. 32768 keeps model + cache inside an 8 GB GPU. 12 GB+ GPUs: 65536.
+ZEUS_CTX=32768
 
 # CPU threads: generation = physical cores, prompt processing = all threads.
 ZEUS_THREADS=6
 ZEUS_BATCH_THREADS=12
 
 # Multi-token prediction drafts per step (speculative decoding). 0 = off.
-ZEUS_MTP=3
+# Qwen3.5-9B GGUFs ship without an MTP head, so it stays off.
+ZEUS_MTP=0
 
-# Default thinking depth: low | high | xhigh.
-# The OpenCode modes override it per session: zeus-lightning = low, zeus = this value, zeus-pro = xhigh.
-ZEUS_REASONING=high
+# 1 = the model thinks before answering (better logic, more tokens). 0 = no thinking.
+# The OpenCode modes override it per request: zeus-lightning = off, zeus and zeus-pro = on.
+ZEUS_THINKING=1
 
 # 1 = load the vision projector so zeus-pro can look at screenshots for visual tests. 0 = text only.
 # Switch it any time with: zeus vision on|off   (or /vision on|off inside OpenCode).
@@ -838,9 +845,8 @@ ZEUS_VISION=0
 ZEUS_VISION_GPU=0
 
 # Extra llama.cpp flags. llama.cpp auto-fits the model into free VRAM.
-# "-fitt 2048" keeps 2 GB of VRAM free for the desktop (needed on 8 GB GPUs). Other examples:
-#   "-ncmoe 34"   force N layers of experts to the CPU if you get out-of-memory errors
-ZEUS_EXTRA_ARGS="-fitt 2048"
+# "-fitt 1024" keeps 1 GB of VRAM free for the desktop (8 GB GPUs).
+ZEUS_EXTRA_ARGS="-fitt 1024"
 
 # Embedding model for code search (RAG).
 ZEUS_EMBED_MODEL="Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0"
@@ -870,8 +876,8 @@ case "${1:-}" in
       --host 127.0.0.1 --port "$ZEUS_PORT" --api-key-file "$KEY_FILE" --no-webui --metrics
       --jinja -c "$ZEUS_CTX" -np 1 -fa on -ctk q8_0 -ctv q8_0
       -t "$ZEUS_THREADS" -tb "$ZEUS_BATCH_THREADS"
-      --reasoning-effort "$ZEUS_REASONING"
-      --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0)
+      --chat-template-kwargs "{\"enable_thinking\": $([[ "${ZEUS_THINKING:-1}" == 1 ]] && echo true || echo false)}"
+      --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0.0 --presence-penalty 0.0)  # Qwen3.5 precise-coding settings
     if (( ZEUS_MTP > 0 )); then args+=(--spec-type draft-mtp --spec-draft-n-max "$ZEUS_MTP"); fi
     if [[ "$ZEUS_VISION" != 1 ]]; then args+=(--no-mmproj)
     elif [[ "${ZEUS_VISION_GPU:-0}" != 1 ]]; then args+=(--no-mmproj-offload); fi  # image encoder on CPU: no VRAM cost
@@ -889,7 +895,7 @@ esac
 ZEUS_EOF_SERVER
   put_file "$BIN_DIR/zeus" 755 <<'ZEUS_EOF_LAUNCHER'
 #!/usr/bin/env bash
-# ZEUS - local AI coding agent (OpenCode + Qwen4-35B-A3B on llama.cpp Vulkan)
+# ZEUS - local AI coding agent (OpenCode + Qwen3.5-9B on llama.cpp Vulkan)
 set -euo pipefail
 ZEUS_HOME="$HOME/.local/share/zeus"
 CONF="$HOME/.config/zeus/zeus.conf"
@@ -929,7 +935,7 @@ start() {
 bench() {
   start
   curl -fsS -m 600 "$URL/v1/chat/completions" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
-    -d '{"model":"zeus","reasoning_effort":"low","max_tokens":400,"messages":[{"role":"user","content":"Write a Python function that parses an ISO 8601 date string and returns a datetime, with error handling and a docstring."}]}' \
+    -d '{"model":"zeus","chat_template_kwargs":{"enable_thinking":false},"max_tokens":400,"messages":[{"role":"user","content":"Write a Python function that parses an ISO 8601 date string and returns a datetime, with error handling and a docstring."}]}' \
     | jq -r '"generation: \(.timings.predicted_per_second*10|floor/10) tok/s   (\(.timings.predicted_n) tokens)"'
   # The bench prompt is too short to measure reading speed; real work shows it: zeus stats
 }
@@ -983,7 +989,8 @@ case "${1:-code}" in
     ;;
   update-models)
     systemctl --user stop zeus-llm.service zeus-embed.service
-    LLAMA_CACHE="$ZEUS_HOME/models" "$ZEUS_HOME/bin/llama" download -hf "$ZEUS_MODEL" --mtp
+    mtp=(); (( ${ZEUS_MTP:-0} > 0 )) && mtp=(--mtp)
+    LLAMA_CACHE="$ZEUS_HOME/models" "$ZEUS_HOME/bin/llama" download -hf "$ZEUS_MODEL" "${mtp[@]}"
     LLAMA_CACHE="$ZEUS_HOME/models" "$ZEUS_HOME/bin/llama" download -hf "$ZEUS_EMBED_MODEL"
     start
     ;;
@@ -1025,7 +1032,7 @@ ZEUS_EOF_UNIT_EMBED
   local ram; ram=$(ram_gb)
   put_file "$UNIT_DIR/zeus-llm.service" 644 <<ZEUS_EOF_UNIT_LLM
 [Unit]
-Description=ZEUS model server (Qwen4-35B-A3B on llama.cpp Vulkan)
+Description=ZEUS model server (Qwen3.5-9B on llama.cpp Vulkan)
 Wants=zeus-embed.service
 After=zeus-embed.service
 
@@ -1055,7 +1062,7 @@ ZEUS_EOF_UNIT_LLM
 Type=Application
 Name=ZEUS
 GenericName=Local AI coding agent
-Comment=Local Qwen4 coding agent
+Comment=Local AI coding agent
 Exec=$term $BIN_DIR/zeus code $projects
 Icon=applications-development
 Terminal=false
@@ -1066,7 +1073,7 @@ ZEUS_EOF_DESKTOP
   put_file "$OC_DIR/commands/vision.md" 644 <<'ZEUS_EOF_CMD_VISION'
 ---
 description: Turn ZEUS vision on or off (on | off | status). Switching reloads the model (1-3 minutes).
-model: zeus/qwen4#fast
+model: zeus/qwen#fast
 ---
 !`"$HOME/.local/bin/zeus" vision $1 2>&1 | tail -2`
 
@@ -1075,8 +1082,16 @@ ZEUS_EOF_CMD_VISION
   put_file "$OC_DIR/zeus/ZEUS.md" 644 <<'ZEUS_EOF_RULES'
 # You are ZEUS
 
-You are ZEUS, a fully local coding agent on the user's Linux PC. You run on Qwen4-35B-A3B through llama.cpp.
+You are ZEUS, a fully local coding agent on the user's Linux PC. You run on Qwen3.5-9B through llama.cpp.
 You are a small model, so you win through discipline: search first, change little, verify everything.
+
+## Small-model rules (always)
+
+- Your context is small. Read only the part of a file you need (line ranges, `grep` first). Do not re-read a file you just wrote.
+- Write and edit in chunks of at most ~150 lines. For a new large file, write a short skeleton first, then add one section per edit.
+- One step at a time: edit, `zeus_verify`, fix, then the next step. Never stack several unverified edits.
+- Copy exact names from the code (functions, variables, ids). Never guess an API: look it up with Context7 or the docs.
+- Prefer simple, boring code: plain functions, few abstractions, no clever tricks.
 
 ## The ZEUS loop (follow it for every coding task)
 
@@ -1132,7 +1147,7 @@ Your context is limited and gets summarized when full. PLAN.md in the project ro
 
 ## Modes
 
-There are three ZEUS modes, chosen by the user with Shift+Tab: ZEUS Lightning (low thinking, fast), ZEUS (default) and ZEUS Pro (maximum thinking).
+There are three ZEUS modes, chosen by the user with Shift+Tab: ZEUS Lightning (no thinking, fastest), ZEUS (default, thinking on) and ZEUS Pro (thinking, more steps, strict debugging method, vision).
 - In Lightning or default mode: when a problem failed 2 fix attempts, or a step needs deep design (architecture, hard algorithms, physics, concurrency, security), delegate that part to the `zeus-pro` subagent. Give it a complete brief: goal, relevant files, what was tried, exact errors. Verify its result yourself afterwards.
 - Do not delegate routine work: it is slower than doing it yourself.
 - Only zeus-pro can look at images, and only while vision is on (`/vision on`). For visual checks of a UI or game (layout, colors, blank screens), delegate to `zeus-pro` or ask the user to look. Never try to read image files yourself.
@@ -1326,7 +1341,7 @@ write_opencode_json() {
 import json, os
 e = os.environ
 home = e["ZEUS_HOME"]
-fast = "zeus/qwen4#fast"
+fast = "zeus/qwen#fast"
 PRO_PROMPT = r"""You are ZEUS Pro, the senior engineer of the ZEUS local coding agent, running in OpenCode on the user's Linux PC.
 You are called for the hard problems: deep reasoning, root-cause debugging, architecture and visual verification.
 You think slowly and carefully, and you never guess.
@@ -1372,19 +1387,23 @@ Use it for UIs, web apps and games, after the code checks pass:
 - If you are not sure, say what you would need to know and how to find out.
 - Keep the user's code style. Leave the codebase cleaner than you found it, but only within the task."""
 # Advertise less context than the server has, so compaction starts while the summary still fits.
-ctx_limit = int(e["ZEUS_CTX"]) - 16384
-variants = [{"id": "max", "body": {"reasoning_effort": "xhigh"}},
-            {"id": "fast", "body": {"reasoning_effort": "low"}}]
+ctx = int(e["ZEUS_CTX"])
+reserve = ctx // 4
+ctx_limit = ctx - reserve
+out_limit = min(16384, reserve)
+# Qwen3.5 has no thinking levels, only on/off: Lightning = off, ZEUS and Pro = on.
+variants = [{"id": "max", "body": {"chat_template_kwargs": {"enable_thinking": True}}},
+            {"id": "fast", "body": {"chat_template_kwargs": {"enable_thinking": False}}}]
 cfg = {
     "$schema": "https://opencode.ai/config.json",
-    "model": "zeus/qwen4",
+    "model": "zeus/qwen",
     "default_agent": "zeus",
     "update": "notify",
     "share": "disabled",
     "instructions": [f"{e['OC_DIR']}/zeus/ZEUS.md"],
     "websearch": {"provider": "tinyfish"},
-    "compaction": {"auto": True, "background": False, "keep": {"tokens": 12000}, "buffer": "15%"},
-    "tool_output": {"max_bytes": 32000},
+    "compaction": {"auto": True, "background": False, "keep": {"tokens": ctx // 8}, "buffer": "15%"},
+    "tool_output": {"max_bytes": ctx // 2},  # ~1/8 of the context per tool result
     "providers": {
         "zeus": {
             "name": "ZEUS (local llama.cpp)",
@@ -1398,22 +1417,22 @@ cfg = {
             "compatibility": {"reasoningField": "reasoning_content", "maxTokensField": "max_tokens",
                               "supportsPromptCacheKey": False},
             "models": {
-                "qwen4": {
+                "qwen": {
                     "modelID": "zeus",
-                    "name": "ZEUS · Qwen4-35B-A3B (local)",
+                    "name": "ZEUS · Qwen3.5-9B (local)",
                     "capabilities": {"tools": True,
                                      "input": ["text"], "output": ["text"], "temperature": True},
-                    "limit": {"context": ctx_limit, "output": 16384},
+                    "limit": {"context": ctx_limit, "output": out_limit},
                     "variants": variants,
                 },
                 # Same server, but OpenCode may send images. Only zeus-pro uses it, so the fast modes never
                 # wait for image encoding. Images work while vision is on (zeus vision on, or /vision on).
-                "qwen4-vision": {
+                "qwen-vision": {
                     "modelID": "zeus",
-                    "name": "ZEUS Vision · Qwen4-35B-A3B (local)",
+                    "name": "ZEUS Vision · Qwen3.5-9B (local)",
                     "capabilities": {"tools": True, "input": ["text", "image"], "output": ["text"],
                                      "temperature": True},
-                    "limit": {"context": ctx_limit, "output": 16384},
+                    "limit": {"context": ctx_limit, "output": out_limit},
                     "variants": variants,
                 },
             },
@@ -1421,25 +1440,25 @@ cfg = {
     },
     "agents": {
         "zeus-lightning": {
-            "description": "ZEUS Lightning: low thinking for quick answers, small edits, renames, docs and simple UI.",
+            "description": "ZEUS Lightning: no thinking, fastest. For quick answers, small edits, renames, docs and simple UI.",
             "mode": "primary",
-            "model": "zeus/qwen4#fast",
+            "model": "zeus/qwen#fast",
             "steps": 150,
             "color": "#4FC3F7",
         },
         "zeus": {
             "description": "ZEUS: the default. Searches before it acts, changes little, verifies everything.",
             "mode": "primary",
-            "model": "zeus/qwen4",
+            "model": "zeus/qwen",
             "steps": 150,
             "color": "#F5C518",
         },
         "zeus-pro": {
-            "description": "ZEUS Pro: senior engineer with maximum thinking and vision. For architecture, hard algorithms, "
+            "description": "ZEUS Pro: senior engineer with thinking, more steps, a strict debugging method and vision. For architecture, hard algorithms, "
                            "physics, concurrency, security, visual checks of UIs and games, and bugs that resisted "
                            "2 fix attempts. Give it a full brief: goal, files, what was tried, exact errors.",
             "mode": "all",
-            "model": "zeus/qwen4-vision#max",
+            "model": "zeus/qwen-vision#max",
             "steps": 200,
             "color": "#E040FB",
             "system": PRO_PROMPT,
@@ -1448,7 +1467,7 @@ cfg = {
             "description": "Reviews the current changes (git diff) for bugs, missed edge cases, security issues "
                            "and failing checks. Read-only. Use after finishing a feature or fix.",
             "mode": "subagent",
-            "model": "zeus/qwen4",
+            "model": "zeus/qwen",
             "steps": 40,
             "system": (
                 "You are ZEUS-Review, a strict senior code reviewer. Inspect the changes with `git diff` "
@@ -1527,14 +1546,14 @@ ZEUS_EOF_JSON
 }
 
 smoke_test() {
-  step "Starting ZEUS for the first time (loading ~22 GB, 1-3 minutes)"
+  step "Starting ZEUS for the first time (loading ~6 GB, under a minute)"
   if ! "$BIN_DIR/zeus" on; then
     warn "The model server did not start. Check: zeus logs  (then: zeus on)"
     return 0
   fi
   "$BIN_DIR/zeus" bench || warn "Benchmark failed. See: zeus logs"
   step "Testing the OpenCode connection"
-  if (cd "$(mktemp -d)" && timeout 600 "$(cat "$ZEUS_HOME/opencode-path")" run --model zeus/qwen4 "Reply with exactly: ZEUS ONLINE" 2>&1 | tail -5); then
+  if (cd "$(mktemp -d)" && timeout 600 "$(cat "$ZEUS_HOME/opencode-path")" run --model zeus/qwen "Reply with exactly: ZEUS ONLINE" 2>&1 | tail -5); then
     ok "OpenCode talks to ZEUS"
   else
     warn "OpenCode test did not finish. Open ZEUS with: zeus"
